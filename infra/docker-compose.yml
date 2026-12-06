@@ -1,0 +1,43 @@
+# Local infrastructure. Phase 0: SonarQube only. Later phases add PostgreSQL/TimescaleDB and Redis here.
+#   pnpm sonar:up     start SonarQube on http://localhost:9000 (first login admin/admin, you'll be asked to change it)
+#   pnpm infra:down   stop everything (data persists in the named volumes)
+name: oracle-denarius
+
+services:
+  sonarqube-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: sonar
+      POSTGRES_PASSWORD: sonar # local-only analysis database, never exposed outside the compose network
+      POSTGRES_DB: sonar
+    volumes:
+      - sonarqube-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U sonar']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  sonarqube:
+    image: sonarqube:community
+    depends_on:
+      sonarqube-db:
+        condition: service_healthy
+    environment:
+      SONAR_JDBC_URL: jdbc:postgresql://sonarqube-db:5432/sonar
+      SONAR_JDBC_USERNAME: sonar
+      SONAR_JDBC_PASSWORD: sonar
+    ports:
+      - '127.0.0.1:9000:9000'
+    volumes:
+      - sonarqube-data:/opt/sonarqube/data
+      - sonarqube-extensions:/opt/sonarqube/extensions
+      - sonarqube-logs:/opt/sonarqube/logs
+    restart: unless-stopped
+
+volumes:
+  sonarqube-db:
+  sonarqube-data:
+  sonarqube-extensions:
+  sonarqube-logs:

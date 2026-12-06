@@ -1,0 +1,156 @@
+/* ── Ledger tables ───────────────────────────────────────────────────── */
+
+.table-scroll {
+  overflow-x: auto;
+  margin: 0 -20px;
+  padding: 0 20px;
+}
+
+.ledger {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.ledger th,
+.ledger td {
+  text-align: left;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--rule);
+  vertical-align: middle;
+}
+
+.ledger th:first-child,
+.ledger td:first-child {
+  padding-left: 0;
+}
+
+.ledger th:last-child,
+.ledger td:last-child {
+  padding-right: 0;
+}
+
+.ledger thead th {
+  font-size: var(--t-sm);
+  font-weight: 500;
+  color: var(--muted);
+  border-bottom-color: var(--rule-strong);
+}
+
+.ledger tbody th {
+  font-weight: 500;
+}
+
+.ledger tbody tr:last-child th,
+.ledger tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.ledger tfoot th,
+.ledger tfoot td {
+  border-top: 1px solid var(--rule-strong);
+  border-bottom: 0;
+  color: var(--muted);
+}
+
+.ledger .num {
+  text-align: right;
+}
+
+.ledger.compact th,
+.ledger.compact td {
+  padding: 7px 8px;
+  font-size: var(--t-sm);
+}
+
+.ledger tr.thin td,
+.ledger tr.thin th {
+  opacity: 0.55;
+}
+
+.watch tbody tr:hover {
+  background: #f6f8f9;
+}
+
+.asset-link {
+  display: flex;
+  flex-direction: column;
+  text-decoration: none;
+}
+
+.asset-name {
+  font-family: var(--font-display);
+  font-size: var(--t-md);
+  line-height: 1.25;
+}
+
+.asset-link:hover .asset-name {
+  text-decoration: underline;
+  text-decoration-color: var(--rule-strong);
+}
+
+.asset-sym {
+  font-size: var(--t-sm);
+  color: var(--muted);
+}
+
+.chg {
+  font-weight: 600;
+}
+
+.spark polyline {
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.spark.up polyline {
+  stroke: var(--up);
+}
+.spark.down polyline {
+  stroke: var(--down);
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--t-sm);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.pill-score {
+  display: inline-grid;
+  place-items: center;
+  min-width: 40px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 12px;
+  font-weight: 700;
+  color: var(--surface);
+  background: var(--muted);
+}
+
+.pill.up .pill-score {
+  background: var(--up);
+}
+.pill.down .pill-score {
+  background: var(--down);
+}
+.pill/* Tabular figures only where numbers line up in columns. */
+.num,
+.price,
+.strip-price,
+.chg,
+.facts dd,
+.pill-score,
+.comp-score,
+.ledger td {
+  font-variant-numeric: tabular-nums;
+}
+
+.up {
+  color: var(--up);
+}
+.pill.down {
+  color: var(--down);
+}

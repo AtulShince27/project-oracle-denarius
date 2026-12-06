@@ -1,0 +1,156 @@
+/* Oracle Denarius — a private family ledger with a coin at its centre.
+   Bronze is reserved for the timing signal; everything else stays quiet. */
+
+:root {
+  --paper: #edf0f2;
+  --surface: #ffffff;
+  --ink: #16202b;
+  --muted: #5b6773;
+  --rule: #dde2e6;
+  --rule-strong: #c3cbd2;
+  --up: #1f7a5c;
+  --up-soft: #8cc2ad;
+  --down: #b3263e;
+  --down-soft: #e3a0aa;
+  --bronze: #8c6a2f;
+  --bronze-light: #d9c49a;
+  --focus: #2457a6;
+
+  --font-ui: 'Schibsted Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Young Serif', Georgia, 'Times New Roman', serif;
+
+  /* Type scale: 1.25 ratio from a 15px base. */
+  --t-sm: 0.8125rem;
+  --t-base: 0.9375rem;
+  --t-md: 1.125rem;
+  --t-lg: 1.5rem;
+  --t-xl: 2rem;
+  --t-xxl: 2.5rem;
+
+  --gap: 20px;
+  --radius-panel: 10px;
+  --radius-control: 6px;
+
+  color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--t-base);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2 {
+  font-weight: 400;
+  margin: 0;
+}
+
+h1 {
+  font-family: var(--font-display);
+  font-size: var(--t-xl);
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+}
+
+h2 {
+  font-size: var(--t-md);
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+
+p {
+  margin: 0;
+}
+
+a {
+  color: inherit;
+  text-decoration-color: var(--rule-strong);
+  text-underline-offset: 3px;
+}
+
+a:hover {
+  text-decoration-color: currentColor;
+}
+
+code {
+  font-size: 0.9em;
+  background: var(--paper);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.skip {
+  position: absolute;
+  left: 12px;
+  top: -40px;
+  background: var(--ink);
+  color: var(--paper);
+  padding: 8px 12px;
+  border-radius: var(--radius-control);
+  z-index: 10;
+}
+
+.skip:focus {
+  top: 12px;
+}
+
+/* Tabular figures only where numbers line up in columns. */
+.num,
+.price,
+.strip-price,
+.chg,
+.facts dd,
+.pill-score,
+.comp-score,
+.ledger td {
+  font-variant-numeric: tabular-nums;
+}
+
+.up {
+  color: var(--up);
+}
+.down {
+  color: var(--down);
+}
+.flat {
+  color: var(--muted);
+}
+.muted {
+  color: var(--muted);
+}
+
+.fine {
+  font-size: var(--t-sm);
+  color: var(--muted);
+  max-width: 68ch;
+}

@@ -1,0 +1,62 @@
+{
+  "name": "project-oracle-denarius",
+  "version": "1.0.0",
+  "engines": {
+    "node": ">=22.12.0",
+    "pnpm": ">=9.0.0",
+    "npm": "please-use-pnpm",
+    "yarn": "please-use-pnpm"
+  },
+  "pnpm": {
+    "overrides": {
+      "react": "19.1.0",
+      "react-dom": "19.1.0",
+      "@types/react": "19.1.0",
+      "@types/react-dom": "19.1.0"
+    }
+  },
+  "packageManager": "pnpm@9.0.0",
+  "scripts": {
+    "dev": "pnpm --parallel --filter @ft/api --filter @ft/web dev",
+    "dev:api": "pnpm --filter @ft/api dev",
+    "dev:web": "pnpm --filter @ft/web dev",
+    "dev:mobile": "pnpm --filter @ft/mobile start",
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "eslint .",
+    "db:migrate": "pnpm --filter @ft/api db:migrate",
+    "infra:up": "docker compose -f infra/docker-compose.yml up -d",
+    "infra:down": "docker compose -f infra/docker-compose.yml down",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "dev:quant": "uv --directory services/quant run quant",
+    "test:e2e": "pnpm --filter @ft/web test:e2e",
+    "test:coverage": "pnpm -r test:coverage",
+    "quant:sync": "uv --directory services/quant sync",
+    "quant:test": "uv --directory services/quant run pytest",
+    "quant:lint": "uv --directory services/quant run ruff check . && uv --directory services/quant run ruff format --check . && uv --directory services/quant run mypy",
+    "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm quant:lint && pnpm quant:test",
+    "check:fix": "pnpm format && pnpm check",
+    "sonar:up": "docker compose -f infra/docker-compose.yml up -d sonarqube",
+    "sonar": "pnpm test:coverage && pnpm quant:test && sonar-scanner-npm"
+  },
+  "author": "Atul Shince",
+  "license": "ISC",
+  "description": "Oracle Denarius: personal market analysis and investment-timing toolkit.",
+  "private": true,
+  "devDependencies": {
+    "@eslint/js": "^9",
+    "@sonar/scan": "^5.1.0",
+    "eslint": "^9",
+    "eslint-config-prettier": "^10.1.9",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-sonarjs": "^4.2.3",
+    "globals": "^17.15.0",
+    "prettier": "^3.8.3",
+    "typescript": "~5.9.2",
+    "typescript-eslint": "^8.74.0"
+  },
+  "type": "module"
+}

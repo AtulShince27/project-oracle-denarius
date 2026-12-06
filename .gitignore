@@ -1,0 +1,68 @@
+# ─────────────────────────────────────────────────────────────
+# Oracle Denarius — what never goes into git
+# Rule of thumb: code, config templates and docs are committed;
+# secrets, market data, generated output and machine state are not.
+# ─────────────────────────────────────────────────────────────
+
+# ── Secrets ──────────────────────────────────────────────────
+# Real keys live only in local .env files and in GitHub Actions secrets.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.dev.vars
+.secrets/
+
+# ── Market data (licensed by the providers, never redistributed) ──
+# The data lake lives in Cloudflare R2 and local caches; never in the repo.
+*.parquet
+*.duckdb
+*.duckdb.wal
+/data/
+/lake/
+apps/api/data/
+services/quant/data/
+
+# ── Dependencies ─────────────────────────────────────────────
+node_modules/
+.pnpm-store/
+.venv/
+__pycache__/
+*.py[cod]
+
+# ── Build output ─────────────────────────────────────────────
+dist/
+build/
+*.tsbuildinfo
+.expo/
+.turbo/
+.wrangler/
+
+# ── Logs ─────────────────────────────────────────────────────
+logs/
+*.log
+
+# ── Test, coverage and analysis output ───────────────────────
+coverage/
+.coverage
+coverage.xml
+playwright-report/
+test-results/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.scannerwork/
+
+# ── Editors, OS and personal tool settings ───────────────────
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+# Claude Code: shared agents, rules and skills are committed; personal settings are not.
+.claude/settings.local.json
+
+# ── Local scratch ────────────────────────────────────────────
+# Superseded files parked for manual removal
+_to_delete/

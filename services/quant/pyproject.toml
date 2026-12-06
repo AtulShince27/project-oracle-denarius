@@ -1,0 +1,59 @@
+[project]
+name = "oracle-quant"
+version = "0.1.0"
+description = "Oracle Denarius quant service: backtests, factor research and heavy analytics."
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.32",
+  "structlog>=24.4",
+  "pydantic-settings>=2.6",
+]
+
+[dependency-groups]
+dev = [
+  "pytest>=8.3",
+  "pytest-cov>=6.0",
+  "ruff>=0.8",
+  "mypy>=1.13",
+  "httpx2>=2.18.0",
+]
+
+[project.scripts]
+quant = "quant.main:run"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/quant"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --cov=quant --cov-report=term-missing:skip-covered --cov-report=xml:coverage/coverage.xml"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+# pycodestyle, pyflakes, bugbear, isort, naming, simplify, complexity, pylint refactor limits, magic numbers
+select = ["E", "F", "W", "B", "I", "N", "SIM", "C90", "PLR", "UP", "RUF"]
+ignore = ["PLR0913"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pylint]
+max-statements = 40
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["PLR2004"]
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+mypy_path = "src"
+packages = ["quant"]
