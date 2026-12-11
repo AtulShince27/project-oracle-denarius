@@ -14,6 +14,7 @@ a listed change that does not line up, two listings of one instrument trading
 on the same day) is never guessed: it is returned for review.
 """
 
+import bisect
 import itertools
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
@@ -151,17 +152,25 @@ def _join_symbol_continuations(
             latest = b
 
 
+def _first_session_from(day: date, days: Sequence[date]) -> date | None:
+    """NSE may date a change on a weekend or holiday; it takes effect from the next session."""
+    position = bisect.bisect_left(days, day)
+    return days[position] if position < len(days) else None
+
+
 def _join_renames(
     listings: Sequence[Listing],
     groups: _Groups,
-    after: dict[date, date],
+    days: Sequence[date],
     renames: Iterable[Rename],
     reviews: list[Review],
 ) -> None:
     by_symbol = _by(listings, "symbol")
+    after = dict(itertools.pairwise(days))
     for rename in renames:
-        old = [i for i in by_symbol.get(rename.old, []) if after.get(listings[i].last) == rename.effective]
-        new = [i for i in by_symbol.get(rename.new, []) if listings[i].first == rename.effective]
+        start = _first_session_from(rename.effective, days)
+        old = [i for i in by_symbol.get(rename.old, []) if start and after.get(listings[i].last) == start]
+        new = [i for i in by_symbol.get(rename.new, []) if listings[i].first == start]
         if len(old) == 1 and len(new) == 1:
             groups.join(old[0], new[0])
         else:
@@ -199,7 +208,7 @@ def link(listings: Iterable[Listing], sessions: Iterable[date], renames: Iterabl
     reviews: list[Review] = []
     _join_shared_isins(ordered, groups)
     _join_symbol_continuations(ordered, groups, after, reviews)
-    _join_renames(ordered, groups, after, renames, reviews)
+    _join_renames(ordered, groups, days, renames, reviews)
 
     members: dict[int, list[Listing]] = defaultdict(list)
     for i, item in enumerate(ordered):

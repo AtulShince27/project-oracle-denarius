@@ -17,6 +17,7 @@ from quant.lake.nse.constants import (
     TIMEOUT_S,
     USER_AGENT,
     ZIP_MAGIC,
+    ZIP_SUFFIX,
 )
 from quant.logs import get_logger
 from quant.timing import timed
@@ -91,7 +92,11 @@ class NseDownloader:
             raise _RetryableError(f"HTTP {status}")
         if status != HTTPStatus.OK:
             raise _app_error(ErrorCode.NSE_BAD_RESPONSE, f"HTTP {status}", url)
-        require_zip(response.content, url, response.headers.get("content-type", "unknown type"))
+        content_type = response.headers.get("content-type", "unknown type")
+        if url.endswith(ZIP_SUFFIX):
+            require_zip(response.content, url, content_type)
+        elif not response.content:
+            raise _app_error(ErrorCode.NSE_BAD_RESPONSE, f"0 bytes of {content_type}", url)
 
     def _pace(self) -> None:
         now = self._monotonic()

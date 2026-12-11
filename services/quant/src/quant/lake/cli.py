@@ -3,6 +3,7 @@
 uv run lake check-connection [--access read|write|both]
 uv run lake size
 uv run lake nse-probe [--date YYYY-MM-DD ...] [--parse]
+uv run lake nse-link --from YYYY-MM-DD --to YYYY-MM-DD
 """
 
 import argparse
@@ -16,10 +17,12 @@ from typing import Protocol
 from quant.config import get_settings
 from quant.constants.log_events import LogEvent, LogField
 from quant.errors import AppError
+from quant.lake.calendars import sessions_between
 from quant.lake.connection import CheckResult, Store, check_read_key, check_write_key
-from quant.lake.constants import EXIT_FAILED, EXIT_OK
+from quant.lake.constants import EXIT_FAILED, EXIT_OK, Market
 from quant.lake.guards import SizeStatus, assess_size
 from quant.lake.nse.download import NseDownloader, make_http_client
+from quant.lake.nse.linkcheck import link_check
 from quant.lake.nse.probe import PROBE_DEFAULT_DAYS, Fetch, probe
 from quant.lake.settings import Access, LakeSettings
 from quant.lake.storage import R2Storage, make_client
@@ -100,6 +103,11 @@ def _parser() -> argparse.ArgumentParser:
     nse = commands.add_parser("nse-probe", help="check this machine can download NSE's daily files (writes nothing)")
     nse.add_argument("--date", dest="dates", action="append", type=date.fromisoformat, metavar="YYYY-MM-DD")
     nse.add_argument("--parse", action="store_true", help="also read each file and report its row count")
+    linker = commands.add_parser(
+        "nse-link", help="link a range of NSE days into instruments and report (writes nothing)"
+    )
+    linker.add_argument("--from", dest="first", required=True, type=date.fromisoformat, metavar="YYYY-MM-DD")
+    linker.add_argument("--to", dest="last", required=True, type=date.fromisoformat, metavar="YYYY-MM-DD")
     return parser
 
 
@@ -113,6 +121,9 @@ def main(
     args = _parser().parse_args(argv)
     app = get_settings()
     configure_logging(app.log_level, json=app.log_json)
+    if args.command == "nse-link":
+        with fetch_factory() as fetch:
+            return link_check(sessions_between(Market.INDIA, args.first, args.last), fetch)
     if args.command == "nse-probe":
         with fetch_factory() as fetch:
             return probe(args.dates or PROBE_DEFAULT_DAYS, fetch, parse=args.parse)

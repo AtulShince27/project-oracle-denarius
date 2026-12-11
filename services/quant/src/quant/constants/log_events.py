@@ -27,6 +27,9 @@ class LogEvent(StrEnum):
     NSE_PROBE_SUCCEEDED = "lake.nse.probe.succeeded"
     NSE_PROBE_FAILED = "lake.nse.probe.failed"
     NSE_PARSE_SUCCEEDED = "lake.nse.parse.succeeded"
+    NSE_LINK_SUCCEEDED = "lake.nse.link.succeeded"
+    NSE_LINK_DAY_FAILED = "lake.nse.link.day_failed"
+    NSE_LINK_REVIEW_NEEDED = "lake.nse.link.review_needed"
 
 
 class LogField(StrEnum):

@@ -87,21 +87,26 @@ def last_completed_session(market: Market, now: datetime) -> date:
     return session
 
 
-def _weekdays_between(market: Market, first: date, last: date) -> int:
+def _open_weekdays(market: Market, first: date, last: date) -> list[date]:
     days = (first + ONE_DAY * offset for offset in range((last - first).days + 1))
-    return sum(1 for day in days if _is_open_day(market, day))
+    return [day for day in days if _is_open_day(market, day)]
+
+
+def sessions_between(market: Market, first: date, last: date) -> list[date]:
+    """Every session from `first` to `last`, both included; past the library's coverage, open weekdays."""
+    if first > last:
+        return []
+    covered_end = min(last, _coverage_end(market))
+    covered: list[date] = []
+    if first <= covered_end:
+        covered = [stamp.date() for stamp in _calendar(market).sessions_in_range(first, covered_end)]
+    beyond_start = max(first, _coverage_end(market) + ONE_DAY)
+    beyond = _open_weekdays(market, beyond_start, last) if beyond_start <= last else []
+    return covered + beyond
 
 
 def missed_sessions(market: Market, latest_in_lake: date | None, now: datetime) -> int:
     """Completed sessions after the newest one the lake holds."""
     if latest_in_lake is None:
         return NO_DATA_MISSED_SESSIONS
-    last = last_completed_session(market, now)
-    first = latest_in_lake + ONE_DAY
-    if first > last:
-        return 0
-    covered_end = min(last, _coverage_end(market))
-    covered = len(_calendar(market).sessions_in_range(first, covered_end)) if first <= covered_end else 0
-    beyond_start = max(first, _coverage_end(market) + ONE_DAY)
-    beyond = _weekdays_between(market, beyond_start, last) if beyond_start <= last else 0
-    return covered + beyond
+    return len(sessions_between(market, latest_in_lake + ONE_DAY, last_completed_session(market, now)))

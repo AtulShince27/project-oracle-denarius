@@ -42,6 +42,9 @@ Parquet files in Cloudflare R2, read with DuckDB. Layout, lifetimes and limits f
 | `nse/download.py` | One request a second, 30 s timeout. 429, 5xx and network errors get 3 retries with doubling waits, then `NSE_UNAVAILABLE` listing every reason. 404 → `NSE_FILE_MISSING`, 403 → `NSE_ACCESS_DENIED`. Any other status, or a body that is not a zip file (a block page), → `NSE_BAD_RESPONSE` at once |
 | `nse/raw.py` | Stores each file once under `raw/nse/bhavcopy/<yyyy>/<mm>/` with its SHA-256; the same bytes again is a no-op, different bytes are refused, and nothing that is not a zip file is ever written |
 | `nse/formats.py`, `nse/parse.py` | Read either format into one table (`date, symbol, series, isin, open, high, low, close, last, prev_close, volume, turnover, trades, source`). The header must match a known layout exactly (CM without ISIN, as in 2006; CM with ISIN; UDiFF); a new NSE layout fails, naming the missing and unexpected columns. Every row must have the header's cell count and a date, symbol and series; numbers must be plain digits. Every series is kept and prices stay unadjusted. Anything unexpected fails with `NSE_FORMAT_UNKNOWN`, naming the line and column |
+| `nse/instruments.py` | One stable id per company. Listings (symbol, ISIN, first and last day) join only on a shared ISIN, the same symbol continuing on the very next session, or a matching entry in NSE's symbol-change list. Ids: `IN-<earliest ISIN>`, or `IN-<SYMBOL>-<first day>` if it never had one. A symbol back after a gap, a change that does not line up and overlapping listings are listed for review, never guessed |
+| `nse/renames.py` | Reads NSE's `symbolchange.csv` (old symbol, new symbol, effective date), exact layout only |
+| `nse/linkcheck.py` | `lake nse-link`: runs the linker on real files for a range of days and reports instruments and review items, writing nothing |
 | `nse/probe.py` | Downloads a few days and logs size and checksum, writing nothing; `--parse` also reads each file and reports its row count |
 
 From the repo root:
@@ -52,6 +55,7 @@ pnpm lake:size    # bucket size against the 7 GB warn and 9 GB stop limits
 pnpm lake:nse-probe                      # can this machine download NSE's files? (writes nothing)
 pnpm lake:nse-probe --date 2024-07-08    # specific trading days
 pnpm lake:nse-probe --parse              # also read each file and report its row count
+pnpm lake:nse-link --from 2010-01-01 --to 2010-03-31  # link real days into instruments and report
 ```
 
 The "NSE download probe" workflow runs the same check from GitHub's runners on pull requests that touch `nse/`. Test files are made up; real NSE files never go into git (rule 9).

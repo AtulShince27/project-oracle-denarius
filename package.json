@@ -41,6 +41,7 @@
     "lake:check": "uv --directory services/quant run lake check-connection --access read",
     "lake:size": "uv --directory services/quant run lake size",
     "lake:nse-probe": "uv --directory services/quant run lake nse-probe",
+    "lake:nse-link": "uv --directory services/quant run lake nse-link",
     "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm quant:lint && pnpm quant:test",
     "check:fix": "pnpm format && pnpm check",
     "sonar:up": "docker compose --project-directory . -f infra/docker-compose.yml up -d sonarqube",

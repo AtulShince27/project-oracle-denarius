@@ -35,6 +35,11 @@ BACKOFF_BASE_S: Final = 2.0
 # Only these statuses are worth another try; any other non-200 fails at once.
 RETRYABLE_STATUSES: Final = frozenset({429, 500, 502, 503, 504})
 
+ZIP_SUFFIX: Final = ".zip"
+# NSE's list of every ticker change, with the day it took effect (plain CSV, not zipped).
+SYMBOL_CHANGES_NAME: Final = "symbolchange.csv"
+SYMBOL_CHANGES_URL: Final = ARCHIVE_HOST + "/content/equities/" + SYMBOL_CHANGES_NAME
+
 # Both formats are .csv.zip files. Anything else (a block page, an empty body)
 # is refused before it can count as a download or reach raw/.
 ZIP_MAGIC: Final = b"PK\x03\x04"
@@ -48,3 +53,6 @@ PROBE_DEFAULT_DAYS: Final = (date(2006, 1, 2), date(2015, 3, 9), date(2026, 12, 
 # and first trading day, so every rebuild gives the same id without a registry.
 INSTRUMENT_ID_FROM_ISIN: Final = "IN-{isin}"
 INSTRUMENT_ID_FROM_SYMBOL: Final = "IN-{symbol}-{first:%Y%m%d}"
+
+# `lake nse-link` logs at most this many review items one by one; the rest are counted.
+REVIEW_LOG_LIMIT: Final = 25

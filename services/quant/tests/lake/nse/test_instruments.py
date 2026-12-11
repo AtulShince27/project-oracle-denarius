@@ -138,3 +138,9 @@ def test_a_continuation_follows_the_listing_that_ended_last_not_a_shorter_overla
     assert by_isin["INE000Z01029"] == by_isin["INE000Z01011"] == "IN-INE000Z01011"
     assert by_isin["INE000Z01037"] == "IN-INE000Z01037"
     assert result.reviews == []
+
+
+def test_a_change_dated_on_a_non_trading_day_counts_from_the_next_session() -> None:
+    saturday = date(2010, 1, 9)  # between S[2] (Wed 6th) and S[3] (Mon 11th)
+    rows = history([listing("OLD", None, 0, 2), listing("NEW", None, 3, 5)], (Rename("OLD", "NEW", saturday),))
+    assert ids(rows) == {"IN-OLD-20100104"}
