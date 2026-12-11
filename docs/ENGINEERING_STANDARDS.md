@@ -60,10 +60,39 @@ Plan of record: "Oracle Denarius — Phase-by-Phase Development Plan" (https://c
 - Quality gate: no new bugs or vulnerabilities, at least 80% coverage on new code, at most 3% duplication, and no new critical code smells.
 - Record the gate result in the phase review.
 
+## 8. Three failures, then stop and rethink
+
+- Count consecutive failures on the same problem: an attempt the owner rejects, or a fix after which the same test, error or bug is still there.
+- After the third failure in a row, make no fourth attempt. Do not keep looping on variations of the same approach.
+- Instead, stop and tell the owner plainly that the approach has failed, with a short note: the goal, the three attempts, why each failed, and what is now known.
+- Propose two or three genuinely different approaches with their trade-offs and a recommendation, then brainstorm with the owner.
+- Restart only from the approach the two of you agree on. The count resets after an attempt succeeds.
+
+## 9. Data freshness and retention
+
+- History never goes stale; only the newest data point can. Freshness = missed trading sessions per market, from the exchange calendar.
+- 1 missed session: the app warns with the as-of date. 3 missed sessions: timing signals and alerts are hidden for that market until the job catches up.
+- Every R2 prefix has a fixed lifetime: `raw/` forever (bucket lock), `snapshots/` last 3 rebuilds and at most 30 days, `quarantine/` 30 days, `tmp/` 1 day, `runs/` forever. Lifetimes live in R2 lifecycle rules and in constants, never in ad hoc scripts.
+- Stay inside R2's 10 GB free tier: warn at 7 GB, stop writing and fail the run at 9 GB.
+- Least-privilege keys: the daily job gets Object Read & Write on the lake bucket only; the app and the Mac get Object Read only. No Admin tokens in code, CI or `.env` files.
+- Market data never enters git and is never served publicly.
+
+## 10. Branches, pull requests and releases
+
+- `main` is production. It changes only through a release PR from `dev`; no direct pushes, no force-pushes.
+- `dev` is integration. All work reaches it through PRs; no direct pushes, no force-pushes.
+- Work happens on short-lived branches cut from `dev`: `feat/<topic>`, `fix/<topic>`, `chore/<topic>`, `docs/<topic>`, `test/<topic>`. One milestone or one concern per branch.
+- Commit messages and PR titles follow Conventional Commits (`feat:`, `fix:`, `chore:`, `docs:`, `test:`, `refactor:`; `!` or `BREAKING CHANGE:` for breaking changes).
+- Every PR into `dev` passes CI (`pnpm check` and the Python checks) and is reviewed and merged by the owner. Feature PRs are squash-merged.
+- A release is one PR from `dev` into `main`, opened when the owner asks for it. Merging it runs the release workflow: the next Semantic Version is derived from the commits, tagged `vMAJOR.MINOR.PATCH`, added to `CHANGELOG.md` and published as a GitHub Release.
+- Versions stay `0.x` while the project is personal; `1.0.0` is reserved for a public product launch.
+- Secrets never enter commits; CI reads them from the GitHub environment "Dev Environment".
+
 ## Before you finish any coding task
 
 1. `pnpm check` passes (lint, format, types, unit tests, Python lint and tests), `pnpm test:e2e` passes, and coverage meets the bar.
 2. ESLint, Ruff and type checks pass, and no file exceeds the size caps.
 3. New endpoints emit their breakpoint log events and use catalogue errors.
 4. No new hard-coded constants or duplicated helpers.
-5. Tell the owner what changed, what was tested and anything left open.
+5. Push the work branch and open a PR into `dev` with a Conventional Commit title, a summary, the tests run and anything left open.
+6. Tell the owner what changed, what was tested and anything left open.

@@ -4,11 +4,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 > **Read `docs/ENGINEERING_STANDARDS.md` (also offered as the `engineering-standards` skill) before any coding task.** No code is written without the owner's green light for that phase (plan: https://claude.ai/artifact/RFVgzYiUEYK65PR4VmfLVj). The rules there (TDD, breakpoint logging, RFC 9457 errors, 250-line file cap, no hard-coded constants, SonarQube gate) override anything below.
 
-## Status: Phase 0 (foundations) built; SonarQube gate pending its first local run
+## Status: Phase 0 complete (2026-12-07); Phase 1 (data lake) in progress
 
 Oracle Denarius is a private investing dashboard for one family, covering India (NSE/BSE, mutual funds) and US markets. **Web first**: `apps/web` + `apps/api` are the product; `services/quant` is the Python analytics service (skeleton until Phase 2). `apps/mobile` (Expo) is parked; don't touch it unless asked.
 
-Project context and decisions live outside the repo in `~/Desktop/Oracle Denarius Docs/` and in the claude.ai project "Oracle Denarius". The repository root is **not** a git repo yet. `apps/mobile/.git` exists in isolation.
+Project context and decisions live outside the repo in `~/Desktop/Oracle Denarius Docs/` and in the claude.ai project "Oracle Denarius". Git: `main` is production, `dev` is integration; work on short-lived branches and PRs into `dev`. See `docs/BRANCHING.md` and rule 10.
 
 ## Repo layout
 
@@ -65,6 +65,23 @@ Feature-sliced: `features/<domain>/{*.routes,*.service,*.test}.ts`.
 - `src/components/{common,signal,search,market,chart,asset,watchlist,layout}/`, each with a local `constants.ts` where needed. `src/pages/{Dashboard,Asset}.tsx`; Asset is lazy (recharts + react-markdown, ~560 kB chunk).
 - `src/styles/`: per-area stylesheets (base, layout, controls, ledger, asset, coin, responsive) imported by `index.css`. Bronze is reserved for the timing signal. Young Serif headings, Schibsted Grotesk UI, sentence case.
 - Tests: Vitest + jsdom + Testing Library + MSW (`src/test/{setup,server,fixtures,render}`; unhandled requests fail). E2E in `e2e/` imports `COPY` so specs never duplicate strings.
+
+## Skills and agents: which to use when
+
+Use them in this order for every milestone. Review agents run once per PR, not per commit, to keep token use in check.
+
+| Stage | Skill or agent | Purpose |
+| --- | --- | --- |
+| Plan | `engineering-standards` (always first), `superpowers:brainstorming`, `superpowers:writing-plans`, `engineering:architecture` | Rules; open questions; the plan in the plan doc; an ADR in `docs/adr/` for each lasting technical choice |
+| Execute | `superpowers:executing-plans`, `superpowers:using-git-worktrees`, Context7 | Work a milestone's task list with checkpoints; one worktree per parallel branch; current library docs before using an API |
+| Build | `superpowers:test-driven-development`, `feature-dev:feature-dev` (larger features), `modern-web-guidance`, `frontend-design`, `dataviz` | Test first; explore and design before coding; current web practice; UI and charts |
+| Debug | `superpowers:systematic-debugging` | Root cause before fixes; rule 8 (three failures, then rethink) caps the loop |
+| Verify | `superpowers:verification-before-completion`, `data:validate-data`, `duckdb-skills` (R2 and Parquet inspection), `ci-optimizer` (workflow changes) | Run `pnpm check` and read its output before claiming success; sanity-check lake data |
+| Review | `pr-review-toolkit:review-pr` (code reviewer, silent-failure hunter, test analyzer, type design), `claude-security:claude-security` on the branch diff, `security-guidance` hooks | Bugs, swallowed errors, test gaps and vulnerabilities before the PR is opened |
+| Feedback | `superpowers:requesting-code-review`, `superpowers:receiving-code-review`, CodeRabbit on every PR | Ask for review with context; verify each comment technically before changing code |
+| Ship | `superpowers:finishing-a-development-branch`, `engineering:deploy-checklist` | PR into `dev`; checklist before each `dev` to `main` release |
+| Per phase | `claude-security:threat-model` (keep `docs/threat-model.md` current), full `claude-security` scan, `pnpm sonar` | Security posture and the quality gate at phase close |
+| Docs | `engineering:documentation`, `humanizer:humanizer` | READMEs, runbooks and plain-English prose |
 
 ## Known gaps / next
 

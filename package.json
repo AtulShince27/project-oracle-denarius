@@ -1,6 +1,6 @@
 {
   "name": "project-oracle-denarius",
-  "version": "1.0.0",
+  "version": "0.0.0",
   "engines": {
     "node": ">=22.12.0",
     "pnpm": ">=9.0.0",
@@ -15,7 +15,7 @@
       "@types/react-dom": "19.1.0"
     }
   },
-  "packageManager": "pnpm@9.0.0",
+  "packageManager": "pnpm@9.15.9",
   "scripts": {
     "dev": "pnpm --parallel --filter @ft/api --filter @ft/web dev",
     "dev:api": "pnpm --filter @ft/api dev",
@@ -26,8 +26,9 @@
     "typecheck": "pnpm -r typecheck",
     "lint": "eslint .",
     "db:migrate": "pnpm --filter @ft/api db:migrate",
-    "infra:up": "docker compose -f infra/docker-compose.yml up -d",
-    "infra:down": "docker compose -f infra/docker-compose.yml down",
+    "infra:up": "docker compose --project-directory . -f infra/docker-compose.yml up -d",
+    "infra:down": "docker compose --project-directory . -f infra/docker-compose.yml down",
+    "db:up": "docker compose --project-directory . -f infra/docker-compose.yml up -d app-db",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -37,9 +38,11 @@
     "quant:sync": "uv --directory services/quant sync",
     "quant:test": "uv --directory services/quant run pytest",
     "quant:lint": "uv --directory services/quant run ruff check . && uv --directory services/quant run ruff format --check . && uv --directory services/quant run mypy",
+    "lake:check": "uv --directory services/quant run lake check-connection --access read",
+    "lake:size": "uv --directory services/quant run lake size",
     "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm quant:lint && pnpm quant:test",
     "check:fix": "pnpm format && pnpm check",
-    "sonar:up": "docker compose -f infra/docker-compose.yml up -d sonarqube",
+    "sonar:up": "docker compose --project-directory . -f infra/docker-compose.yml up -d sonarqube",
     "sonar": "pnpm test:coverage && pnpm quant:test && sonar-scanner-npm"
   },
   "author": "Atul Shince",

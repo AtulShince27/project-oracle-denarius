@@ -1,0 +1,106 @@
+"""R2 over the S3 API. Maps boto errors to the catalogue and logs every call."""
+
+from collections.abc import Iterator
+from typing import TYPE_CHECKING
+
+import boto3
+from botocore.exceptions import BotoCoreError, ClientError
+
+from quant.constants.errors import ErrorCode
+from quant.constants.log_events import LogEvent, LogField
+from quant.errors import AppError
+from quant.lake.constants import R2_REGION
+from quant.lake.settings import Access, LakeSettings
+from quant.timing import timed
+
+if TYPE_CHECKING:
+    from mypy_boto3_s3 import S3Client
+
+DENIED_CODES = frozenset({"AccessDenied", "403", "Forbidden", "InvalidAccessKeyId", "SignatureDoesNotMatch"})
+NOT_FOUND_CODES = frozenset({"NoSuchKey", "NoSuchBucket", "404", "NotFound"})
+CONFLICT_CODES = frozenset({"PreconditionFailed", "412", "ConditionalRequestConflict"})
+CREATE_ONLY = "*"  # If-None-Match value: write only if the key does not exist yet
+
+
+def make_client(settings: LakeSettings, access: Access) -> "S3Client":
+    key_id, secret = settings.credentials(access)
+    return boto3.client(
+        "s3",
+        endpoint_url=settings.endpoint,
+        aws_access_key_id=key_id,
+        aws_secret_access_key=secret,
+        region_name=R2_REGION,
+    )
+
+
+def _code_for(r2_code: str) -> ErrorCode:
+    if r2_code in DENIED_CODES:
+        return ErrorCode.LAKE_ACCESS_DENIED
+    if r2_code in NOT_FOUND_CODES:
+        return ErrorCode.LAKE_NOT_FOUND
+    if r2_code in CONFLICT_CODES:
+        return ErrorCode.LAKE_CONFLICT
+    return ErrorCode.LAKE_UNAVAILABLE
+
+
+def _to_app_error(err: Exception, operation: str, key: str) -> AppError:
+    """Map a boto error to the catalogue, keeping R2's own code in the detail.
+
+    Not logged here: the caller that handles the error logs it once (rule 4).
+    """
+    r2_code = err.response.get("Error", {}).get("Code", "") if isinstance(err, ClientError) else type(err).__name__
+    code = _code_for(r2_code)
+    spec_detail = AppError(code).detail
+    return AppError(code, f"{spec_detail} (R2 said {r2_code} on {operation} of '{key or '(bucket)'}')")
+
+
+class R2Storage:
+    def __init__(self, client: "S3Client", bucket: str) -> None:
+        self._client = client
+        self._bucket = bucket
+
+    def put_bytes(self, key: str, data: bytes, *, overwrite: bool = True) -> None:
+        """Write `key`. With overwrite=False the write fails with LAKE_CONFLICT if `key` exists."""
+        try:
+            with timed(LogEvent.LAKE_PUT_SUCCEEDED, f"Write {key}", **{LogField.KEY: key, LogField.BYTES: len(data)}):
+                if overwrite:
+                    self._client.put_object(Bucket=self._bucket, Key=key, Body=data)
+                else:
+                    self._client.put_object(Bucket=self._bucket, Key=key, Body=data, IfNoneMatch=CREATE_ONLY)
+        except (ClientError, BotoCoreError) as err:
+            raise _to_app_error(err, "put", key) from err
+
+    def get_bytes(self, key: str) -> bytes:
+        try:
+            with timed(LogEvent.LAKE_GET_SUCCEEDED, f"Read {key}", **{LogField.KEY: key}):
+                body: bytes = self._client.get_object(Bucket=self._bucket, Key=key)["Body"].read()
+        except (ClientError, BotoCoreError) as err:
+            raise _to_app_error(err, "get", key) from err
+        return body
+
+    def delete(self, key: str) -> None:
+        try:
+            with timed(LogEvent.LAKE_DELETE_SUCCEEDED, f"Delete {key}", **{LogField.KEY: key}):
+                self._client.delete_object(Bucket=self._bucket, Key=key)
+        except (ClientError, BotoCoreError) as err:
+            raise _to_app_error(err, "delete", key) from err
+
+    def list_objects(self, prefix: str = "") -> Iterator[tuple[str, int]]:
+        """(key, size) for every object under `prefix`, across all pages."""
+        try:
+            pages = self._client.get_paginator("list_objects_v2").paginate(Bucket=self._bucket, Prefix=prefix)
+            for page in pages:
+                for obj in page.get("Contents", []):
+                    yield obj["Key"], obj["Size"]
+        except (ClientError, BotoCoreError) as err:
+            raise _to_app_error(err, "list", prefix) from err
+
+    def total_size(self, prefix: str = "") -> int:
+        """Bytes of completed objects under `prefix`.
+
+        Incomplete multipart uploads are not counted. R2 aborts them by default and
+        our tmp/ lifecycle rule aborts them after 1 day, so they cannot accumulate.
+        """
+        with timed(LogEvent.LAKE_LIST_SUCCEEDED, f"Measure {prefix or 'the bucket'}", **{LogField.KEY: prefix}):
+            total = sum(size for _, size in self.list_objects(prefix))
+        return total

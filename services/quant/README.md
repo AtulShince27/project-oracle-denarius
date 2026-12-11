@@ -23,3 +23,27 @@ Settings come from environment variables or `services/quant/.env`: `ENV`, `PORT`
 - **Errors**: raise `AppError(ErrorCode.X)`, never a bare `Exception`. Responses are RFC 9457 `application/problem+json` with the same `type` URN scheme as the API. 4xx logs `http.request.rejected` at warning; 5xx logs `http.request.failed` at error with the traceback. Clients never see internals.
 - **Constants** live in `src/quant/constants/`. No magic numbers in code (ruff `PLR2004`).
 - **Size limits**: complexity ≤ 10 (ruff `C90`), ≤ 40 statements per function, 250 lines per file (enforced by SonarQube and review).
+
+## The data lake (`quant.lake`, Phase 1)
+
+Parquet files in Cloudflare R2, read with DuckDB. Layout, lifetimes and limits follow rule 9 of the engineering standards and live in `src/quant/lake/constants.py`.
+
+| Module | Job |
+| --- | --- |
+| `settings.py` | R2 settings from the root `.env` (or CI's "Dev Environment"); read-only and read-write keys never mix |
+| `storage.py` | R2 over the S3 API; every call logged (`lake.r2.*`), errors mapped to `LAKE_*` catalogue codes |
+| `duck.py` | DuckDB session with an R2 secret; `r2://bucket/key` URLs |
+| `calendars.py` | NSE (XBOM) and NYSE sessions; past the library's Indian holiday data it counts weekdays and logs `calendar.holidays.unconfirmed` |
+| `guards.py` | Freshness (1 missed session warns, 3 block signals) and size (7 GB warns, 9 GB stops) |
+| `runs.py` | One Parquet row per job and dataset under `runs/` |
+| `quality.py` | Checks return failing rows; those rows go to `quarantine/` |
+| `connection.py`, `cli.py` | `lake check-connection` and `lake size` |
+
+From the repo root:
+
+```bash
+pnpm lake:check   # your read-only key can list and read, and is refused writes
+pnpm lake:size    # bucket size against the 7 GB warn and 9 GB stop limits
+```
+
+The write key is checked in CI: run the "Lake connection check" workflow from the Actions tab.

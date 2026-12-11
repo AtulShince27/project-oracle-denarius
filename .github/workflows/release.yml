@@ -1,0 +1,28 @@
+# Runs when a release PR from dev is merged into main (engineering standards, rule 10).
+# release-please opens a "chore(main): release x.y.z" PR with the version bump and
+# CHANGELOG.md; merging that PR tags vX.Y.Z and publishes the GitHub Release.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    name: Version, changelog and GitHub Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
