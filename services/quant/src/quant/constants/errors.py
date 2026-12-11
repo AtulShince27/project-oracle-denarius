@@ -20,6 +20,10 @@ class ErrorCode(StrEnum):
     LAKE_STORAGE_FULL = "LAKE_STORAGE_FULL"
     LAKE_NOT_FOUND = "LAKE_NOT_FOUND"
     LAKE_CONFLICT = "LAKE_CONFLICT"
+    NSE_FILE_MISSING = "NSE_FILE_MISSING"
+    NSE_ACCESS_DENIED = "NSE_ACCESS_DENIED"
+    NSE_UNAVAILABLE = "NSE_UNAVAILABLE"
+    NSE_BAD_RESPONSE = "NSE_BAD_RESPONSE"
 
 
 @dataclass(frozen=True)
@@ -69,5 +73,25 @@ ERROR_CATALOGUE: dict[ErrorCode, ErrorSpec] = {
         HTTPStatus.CONFLICT,
         "Lake object already exists",
         "This object is write-once and already exists. Use a new key instead of overwriting it.",
+    ),
+    ErrorCode.NSE_FILE_MISSING: ErrorSpec(
+        HTTPStatus.NOT_FOUND,
+        "NSE file missing",
+        "NSE has no daily file for this date. Check it was a trading day; holidays have no file.",
+    ),
+    ErrorCode.NSE_ACCESS_DENIED: ErrorSpec(
+        HTTPStatus.BAD_GATEWAY,
+        "NSE refused the download",
+        "NSE's archive refused this request. If it only fails from the cloud, run the India step from the Mac.",
+    ),
+    ErrorCode.NSE_UNAVAILABLE: ErrorSpec(
+        HTTPStatus.GATEWAY_TIMEOUT,
+        "NSE unavailable",
+        "NSE's archive did not answer after several tries. Retry later; the job catches up on its own.",
+    ),
+    ErrorCode.NSE_BAD_RESPONSE: ErrorSpec(
+        HTTPStatus.BAD_GATEWAY,
+        "NSE sent something unusable",
+        "NSE answered, but not with the expected zip file (often a block or error page). Nothing was stored.",
     ),
 }
