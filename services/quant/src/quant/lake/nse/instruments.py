@@ -126,7 +126,17 @@ class _Linker:
             if len(old) == 1 and len(new) == 1:
                 self.groups.join(old[0], new[0])
             else:
-                self.review(ReviewKind.RENAME_NOT_MATCHED, f"{rename.old} -> {rename.new} on {start}; not linked")
+                found = f"{self._span(rename.old, by_symbol, 'last')}; {self._span(rename.new, by_symbol, 'first')}"
+                self.review(
+                    ReviewKind.RENAME_NOT_MATCHED, f"{rename.old} -> {rename.new} on {start}: {found}; not linked"
+                )
+
+    def _span(self, symbol: str, by_symbol: dict[str, list[int]], end: str) -> str:
+        """Where a symbol actually traded, so a change that did not line up can be judged."""
+        days = sorted(getattr(self.listings[i], end) for i in by_symbol.get(symbol, []))
+        if not days:
+            return f"{symbol} never traded"
+        return f"{symbol} {end} traded {', '.join(str(d) for d in days)}"
 
     def members(self) -> list[list[Listing]]:
         grouped: dict[int, list[Listing]] = defaultdict(list)

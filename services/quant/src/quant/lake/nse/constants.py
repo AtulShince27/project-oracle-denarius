@@ -55,8 +55,9 @@ PROBE_DEFAULT_DAYS: Final = (date(2006, 1, 2), date(2015, 3, 9), date(2026, 12, 
 INSTRUMENT_ID_FROM_ISIN: Final = "IN-{isin}"
 INSTRUMENT_ID_FROM_SYMBOL: Final = "IN-{symbol}-{first:%Y%m%d}"
 
-# `lake nse-link` logs at most this many review items one by one; the rest are counted.
-REVIEW_LOG_LIMIT: Final = 25
+# `lake nse-link` logs at most this many review items of each kind one by one; the rest are
+# counted. Per kind, so a common kind can never hide examples of a rarer one.
+REVIEW_LOG_PER_KIND: Final = 10
 
 # Without an ISIN nothing proves a ticker back after an absence is the same company.
 # The files list only securities that traded, so short absences are normal; past this

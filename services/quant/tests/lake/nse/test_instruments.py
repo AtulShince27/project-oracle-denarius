@@ -84,6 +84,8 @@ def test_a_listed_symbol_change_that_does_not_line_up_is_ignored_and_flagged() -
     result = link([listing("OLD", None, 0, 1), listing("NEW", None, 3, 5)], S, (Rename("OLD", "NEW", S[3]),))
     assert len({h.instrument_id for h in result.history}) == 2
     assert [r.kind for r in result.reviews] == [ReviewKind.RENAME_NOT_MATCHED]
+    assert "OLD last traded 2010-01-05" in result.reviews[0].detail
+    assert "NEW first traded 2010-01-11" in result.reviews[0].detail
 
 
 def test_two_symbols_trading_on_the_same_day_inside_one_instrument_are_flagged() -> None:
@@ -255,3 +257,9 @@ def test_a_price_row_without_a_date_breaks_the_contract_loudly() -> None:
     with pytest.raises(AppError) as info:
         listings_from_prices([broken])
     assert info.value.code is ErrorCode.NSE_FORMAT_UNKNOWN
+
+
+def test_a_rename_whose_tickers_never_traded_says_so() -> None:
+    result = link([listing("OTHER", None, 0, 5)], S, (Rename("OLD", "NEW", S[3]),))
+    assert "OLD never traded" in result.reviews[0].detail
+    assert "NEW never traded" in result.reviews[0].detail

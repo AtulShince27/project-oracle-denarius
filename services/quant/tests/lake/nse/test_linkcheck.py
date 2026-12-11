@@ -6,7 +6,7 @@ import pytest
 from quant.constants.errors import ErrorCode
 from quant.errors import AppError
 from quant.lake.cli import EXIT_FAILED, EXIT_OK, main
-from quant.lake.nse.constants import REVIEW_LOG_LIMIT, SYMBOL_CHANGES_URL
+from quant.lake.nse.constants import REVIEW_LOG_PER_KIND, SYMBOL_CHANGES_URL
 from quant.lake.nse.linkcheck import link_check
 from quant.lake.nse.urls import bhavcopy_file
 from tests.lake.nse.fixtures import CM_HEADER, zipped
@@ -65,15 +65,20 @@ def test_without_the_symbol_change_list_the_run_fails(capsys: pytest.CaptureFixt
     assert "symbolchange.csv" in capsys.readouterr().out
 
 
-def test_review_items_are_logged_but_capped(capsys: pytest.CaptureFixture[str]) -> None:
-    many = (REVIEW_LOG_LIMIT + 3) * 2
+def test_review_items_are_logged_up_to_a_limit_per_kind_so_no_kind_hides_another(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    many = REVIEW_LOG_PER_KIND + 3
     changes = CHANGES + b"".join(f"X,GONE{i},NOWHERE{i},10-MAR-2015\n".encode() for i in range(many))
-    fetch = serving({MON: day_file(MON, "STEADY"), TUE: day_file(TUE, "STEADY")}, changes)
-    assert link_check([MON, TUE], fetch) == EXIT_OK
+    files = {MON: day_file(MON, "STEADY", "GAPPY"), TUE: day_file(TUE, "STEADY")}
+    wed = date(2015, 3, 11)
+    files[wed] = day_file(wed, "STEADY", "GAPPY", isin="")
+    fetch = serving(files, changes)
+    assert link_check([MON, TUE, wed], fetch) == EXIT_OK
     out = capsys.readouterr().out
     assert f"rename_not_matched {many + 1}" in out
-    assert out.count("lake.nse.link.review_needed") == REVIEW_LOG_LIMIT
-    assert f"and {many + 1 - REVIEW_LOG_LIMIT} more" in out
+    assert out.count("kind=rename_not_matched") == REVIEW_LOG_PER_KIND
+    assert f"and {many + 1 - REVIEW_LOG_PER_KIND} more" in out
 
 
 def test_cli_links_the_sessions_between_two_dates() -> None:

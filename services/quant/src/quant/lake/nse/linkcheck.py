@@ -14,7 +14,7 @@ import pyarrow as pa
 from quant.constants.log_events import LogEvent, LogField
 from quant.errors import AppError
 from quant.lake.constants import EXIT_FAILED, EXIT_OK
-from quant.lake.nse.constants import REVIEW_LOG_LIMIT, SYMBOL_CHANGES_URL
+from quant.lake.nse.constants import REVIEW_LOG_PER_KIND, SYMBOL_CHANGES_URL
 from quant.lake.nse.instruments import LinkResult, link
 from quant.lake.nse.listings import listings_from_prices
 from quant.lake.nse.parse import parse_bhavcopy
@@ -44,11 +44,14 @@ def _read_days(days: Iterable[date], fetch: Fetch) -> tuple[list[pa.Table], bool
 
 def _report(result: LinkResult, days_read: int, days_total: int, listings: int) -> None:
     log = get_logger()
-    for review in result.reviews[:REVIEW_LOG_LIMIT]:
-        log.warning(LogEvent.NSE_LINK_REVIEW_NEEDED, msg=f"{review.kind}: {review.detail}", kind=review.kind.value)
-    hidden = len(result.reviews) - REVIEW_LOG_LIMIT
-    more = f" (first {REVIEW_LOG_LIMIT} shown, and {hidden} more)" if hidden > 0 else ""
     kinds = Counter(review.kind.value for review in result.reviews)
+    shown: Counter[str] = Counter()
+    for review in result.reviews:
+        if shown[review.kind.value] < REVIEW_LOG_PER_KIND:
+            shown[review.kind.value] += 1
+            log.warning(LogEvent.NSE_LINK_REVIEW_NEEDED, msg=f"{review.kind}: {review.detail}", kind=review.kind.value)
+    hidden = len(result.reviews) - sum(shown.values())
+    more = f" (up to {REVIEW_LOG_PER_KIND} of each kind shown, and {hidden} more)" if hidden > 0 else ""
     by_kind = f" [{', '.join(f'{kind} {count}' for kind, count in sorted(kinds.items()))}]" if kinds else ""
     summary = (
         f"{days_read} of {days_total} days, {listings} listings, {len(result.instruments)} instruments, "
