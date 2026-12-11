@@ -1,0 +1,17 @@
+Copyright (c) 2026 Atul Shince. All rights reserved.
+
+This software and its documentation (the "Software") are proprietary.
+No part of the Software may be copied, modified, published, distributed,
+sublicensed, sold or used, in whole or in part, without prior written
+permission from the copyright holder.
+
+Third-party components used by this project remain under their own
+licences, as stated in their packages.
+
+Market data obtained or stored by the Software is governed by the terms
+of its providers and is not covered by this notice. It may not be
+redistributed.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+OR IMPLIED. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM THE USE OF THE SOFTWARE.

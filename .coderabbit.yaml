@@ -1,0 +1,33 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# CodeRabbit reviews every PR into dev and main against the project's own rules.
+reviews:
+  profile: assertive
+  request_changes_workflow: false
+  high_level_summary: true
+  auto_review:
+    enabled: true
+    drafts: false
+    # Regular expressions, added to the default branch (main).
+    base_branches:
+      - '^dev$'
+  path_filters:
+    - '!**/pnpm-lock.yaml'
+    - '!services/quant/uv.lock'
+    - '!CHANGELOG.md'
+  path_instructions:
+    - path: '**/*'
+      instructions: >-
+        Review against docs/ENGINEERING_STANDARDS.md: tests written first and
+        deterministic; structured breakpoint logs named domain.action.outcome;
+        RFC 9457 errors from the error catalogue, no plain throw new Error;
+        files under 250 lines and functions under 50; no hard-coded constants;
+        no secrets or market data committed.
+    - path: 'services/quant/**'
+      instructions: >-
+        Python: structlog events with the same field names as the Node API,
+        AppError with ErrorCode, no magic numbers, mypy strict. For data code,
+        check for look-ahead bias and silent data loss.
+    - path: '.github/workflows/**'
+      instructions: >-
+        Actions pinned to commit SHAs, least-privilege permissions, job
+        timeouts, and secrets only from the "Dev Environment" environment.

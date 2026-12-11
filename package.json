@@ -1,6 +1,6 @@
 {
   "name": "project-oracle-denarius",
-  "version": "1.0.0",
+  "version": "0.0.0",
   "engines": {
     "node": ">=22.12.0",
     "pnpm": ">=9.0.0",
@@ -15,7 +15,7 @@
       "@types/react-dom": "19.1.0"
     }
   },
-  "packageManager": "pnpm@9.0.0",
+  "packageManager": "pnpm@9.15.9",
   "scripts": {
     "dev": "pnpm --parallel --filter @ft/api --filter @ft/web dev",
     "dev:api": "pnpm --filter @ft/api dev",
