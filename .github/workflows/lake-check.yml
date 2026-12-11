@@ -1,0 +1,42 @@
+# Proves the job's R2 key can write, read and delete a tmp/ probe, and reports the
+# bucket size against the 7 GB warn and 9 GB stop limits (rule 9). Run it by hand
+# from the Actions tab after changing R2 tokens or settings.
+name: Lake connection check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: R2 write key and bucket size
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: Dev Environment
+    defaults:
+      run:
+        working-directory: services/quant
+    env:
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_BUCKET: ${{ secrets.R2_BUCKET }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      # The size check reads with the same key: the job's key can also read.
+      R2_READ_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_READ_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      LOG_JSON: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: services/quant/uv.lock
+      - run: uv sync --locked
+      - run: uv run lake check-connection --access write
+      - run: uv run lake size
