@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       dates:
-        description: 'Trading days to fetch, space-separated YYYY-MM-DD (empty = 2006-01-02, 2015-03-09, 2026-12-10)'
+        description: 'Trading days to fetch, space-separated YYYY-MM-DD (empty = 2024-07-08 and 2026-12-10, both UDiFF)'
         required: false
         default: ''
 
@@ -39,6 +39,10 @@ jobs:
       LOG_JSON: 'true'
       # Passed through env, never expanded inside the script, so input text cannot run as code.
       DATES: ${{ inputs.dates }}
+      # NSE's old CM archive (2006 to 2024-07-05) does not answer cloud IPs; it is fetched
+      # from the Mac (probe on 2026-12-11). Runners only ever fetch UDiFF files, so by default
+      # they probe the first UDiFF day and a recent one.
+      CLOUD_DEFAULT_DATES: 2024-07-08 2026-12-10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -49,5 +53,5 @@ jobs:
       - name: Probe NSE
         run: |
           args=()
-          for d in $DATES; do args+=(--date "$d"); done
+          for d in ${DATES:-$CLOUD_DEFAULT_DATES}; do args+=(--date "$d"); done
           uv run lake nse-probe "${args[@]}"
