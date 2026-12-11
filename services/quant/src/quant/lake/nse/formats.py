@@ -1,40 +1,67 @@
-"""How each bhavcopy format names our columns.
+"""The exact bhavcopy layouts we know, and how each names our columns.
 
-Headers checked against real NSE files on 2026-12-11:
-- CM 2006: SYMBOL,SERIES,OPEN,HIGH,LOW,CLOSE,LAST,PREVCLOSE,TOTTRDQTY,TOTTRDVAL,TIMESTAMP,
-  (no TOTALTRADES or ISIN; day not zero-padded, e.g. 2-JAN-2006)
-- CM 2015 to 2024-07-05: the same plus TOTALTRADES,ISIN, (e.g. 09-MAR-2015)
-- UDiFF from 2024-07-08: 34 columns (TradDt, TckrSymb, ClsPric, ...), ISO dates
-Columns are matched by name, never by position.
+Headers checked against real NSE files on 2026-12-11. A file must match one
+of these layouts exactly (names, order, count); anything else is refused so a
+new NSE layout is added on purpose, never half-read.
 """
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from typing import Final
 
 from quant.lake.nse.constants import MONTH_ABBREVIATIONS
 from quant.lake.nse.urls import BhavcopyFormat
 
-DATE_SEPARATOR: Final = "-"
+_CM_BASE: Final = ("SYMBOL", "SERIES", "OPEN", "HIGH", "LOW", "CLOSE", "LAST", "PREVCLOSE", "TOTTRDQTY", "TOTTRDVAL")
+# The trailing "" is the empty name after CM's trailing comma.
+CM_2006_LAYOUT: Final = (*_CM_BASE, "TIMESTAMP", "")  # e.g. cm02JAN2006: no trade count, no ISIN
+CM_ISIN_LAYOUT: Final = (*_CM_BASE, "TIMESTAMP", "TOTALTRADES", "ISIN", "")  # e.g. cm09MAR2015 to cm05JUL2024
+UDIFF_LAYOUT: Final = (
+    "TradDt", "BizDt", "Sgmt", "Src", "FinInstrmTp", "FinInstrmId", "ISIN", "TckrSymb", "SctySrs", "XpryDt",
+    "FininstrmActlXpryDt", "StrkPric", "OptnTp", "FinInstrmNm", "OpnPric", "HghPric", "LwPric", "ClsPric", "LastPric",
+    "PrvsClsgPric", "UndrlygPric", "SttlmPric", "OpnIntrst", "ChngInOpnIntrst", "TtlTradgVol", "TtlTrfVal",
+    "TtlNbOfTxsExctd", "SsnId", "NewBrdLotQty", "Rmks", "Rsvd1", "Rsvd2", "Rsvd3", "Rsvd4",
+)  # fmt: skip
+
+CM_DATE_SEPARATOR: Final = "-"
+UDIFF_DATE_FORMAT: Final = "%Y-%m-%d"
+
+# Numbers in both formats are plain digits with an optional decimal part. Anything
+# else (nan, inf, 1e3, 1_000, signs, spaces) is refused rather than guessed.
+PLAIN_DECIMAL: Final = re.compile(r"\d+(\.\d+)?")
+PLAIN_INTEGER: Final = re.compile(r"\d+")
+INT64_MAX: Final = 2**63 - 1
+
+# A row is unusable without these; an empty one fails the file. Prices may be
+# empty (null) and are judged by the lake's quality checks instead.
+REQUIRED_FIELDS: Final = frozenset({"date", "symbol", "series"})
+FLOAT_FIELDS: Final = ("open", "high", "low", "close", "last", "prev_close", "turnover")
+INT_FIELDS: Final = ("volume", "trades")
 
 
 def cm_date(text: str) -> date:
     """Parse NSE's CM dates ('2-JAN-2006', '09-MAR-2015') without the locale-dependent %b."""
-    day, mon, year = text.split(DATE_SEPARATOR)
+    day, mon, year = text.split(CM_DATE_SEPARATOR)
     return date(int(year), MONTH_ABBREVIATIONS.index(mon.upper()) + 1, int(day))
+
+
+def udiff_date(text: str) -> date:
+    return datetime.strptime(text, UDIFF_DATE_FORMAT).date()
 
 
 @dataclass(frozen=True)
 class FormatSpec:
-    columns: dict[str, str]  # our field -> the file's header name
-    optional: frozenset[str]  # fields older files may lack; they become null
+    layouts: tuple[tuple[str, ...], ...]  # every header this format may have
+    columns: dict[str, str]  # our field -> the file's header name (absent in a layout -> null)
     parse_date: Callable[[str], date]
     source: str
 
 
 FORMATS: Final[dict[BhavcopyFormat, FormatSpec]] = {
     BhavcopyFormat.CM: FormatSpec(
+        layouts=(CM_2006_LAYOUT, CM_ISIN_LAYOUT),
         columns={
             "date": "TIMESTAMP",
             "symbol": "SYMBOL",
@@ -50,11 +77,11 @@ FORMATS: Final[dict[BhavcopyFormat, FormatSpec]] = {
             "turnover": "TOTTRDVAL",
             "trades": "TOTALTRADES",
         },
-        optional=frozenset({"isin", "trades"}),
         parse_date=cm_date,
         source="nse_cm",
     ),
     BhavcopyFormat.UDIFF: FormatSpec(
+        layouts=(UDIFF_LAYOUT,),
         columns={
             "date": "TradDt",
             "symbol": "TckrSymb",
@@ -70,11 +97,7 @@ FORMATS: Final[dict[BhavcopyFormat, FormatSpec]] = {
             "turnover": "TtlTrfVal",
             "trades": "TtlNbOfTxsExctd",
         },
-        optional=frozenset(),
-        parse_date=date.fromisoformat,
+        parse_date=udiff_date,
         source="nse_udiff",
     ),
 }
-
-FLOAT_FIELDS: Final = ("open", "high", "low", "close", "last", "prev_close", "turnover")
-INT_FIELDS: Final = ("volume", "trades")

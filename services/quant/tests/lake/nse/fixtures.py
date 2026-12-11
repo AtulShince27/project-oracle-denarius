@@ -30,8 +30,9 @@ UDIFF_ROWS = [
 ]
 
 
-def zipped(*lines: str, member: str = "bhav.csv") -> bytes:
+def zipped(*lines: str, member: str = "bhav.csv", compressed: bool = False) -> bytes:
     buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w") as archive:
+    method = zipfile.ZIP_DEFLATED if compressed else zipfile.ZIP_STORED
+    with zipfile.ZipFile(buffer, "w", compression=method) as archive:
         archive.writestr(member, "\n".join(lines) + "\n")
     return buffer.getvalue()

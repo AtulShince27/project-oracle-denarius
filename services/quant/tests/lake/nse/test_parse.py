@@ -138,6 +138,75 @@ def test_a_date_in_an_unknown_style_fails_and_names_the_column() -> None:
     expect_format_error(DAY_2015, zipped(CM_HEADER, odd), "line 2", "TIMESTAMP", "2015/03/09")
 
 
-def test_blank_lines_are_skipped_without_counting_as_rows() -> None:
-    rows = parse(DAY_2015, zipped(CM_HEADER, CM_ROWS[0], "", ",,,", CM_ROWS[1], ""))
+def test_empty_lines_are_skipped_without_counting_as_rows() -> None:
+    rows = parse(DAY_2015, zipped(CM_HEADER, CM_ROWS[0], "", CM_ROWS[1], "", ""))
     assert [r["symbol"] for r in rows] == ["ALPHATEST", "BONDTEST"]
+
+
+def test_a_comma_only_line_is_not_skipped_quietly() -> None:
+    expect_format_error(DAY_2015, zipped(CM_HEADER, CM_ROWS[0], ",,,", CM_ROWS[1]), "line 3")
+
+
+def test_a_row_shorter_than_the_header_fails_instead_of_becoming_nulls() -> None:
+    cut = CM_ROWS[0].split("09-MAR-2015")[0] + "09-MAR-2015,"
+    expect_format_error(DAY_2015, zipped(CM_HEADER, cut), "line 2 has 12 cells", "header has 14")
+
+
+def test_a_row_longer_than_the_header_fails_instead_of_shifting_columns() -> None:
+    shifted = UDIFF_ROWS[0].replace("ALPHA TEST LTD", "ALPHA, TEST LTD")
+    expect_format_error(DAY_UDIFF, zipped(UDIFF_HEADER, shifted), "line 2 has 35 cells", "header has 34")
+
+
+@pytest.mark.parametrize(
+    ("column", "row"), [("SYMBOL", "," + CM_ROWS[0].split(",", 1)[1]), ("SERIES", CM_ROWS[0].replace(",EQ,", ",,"))]
+)
+def test_a_row_without_symbol_or_series_fails(column: str, row: str) -> None:
+    expect_format_error(DAY_2015, zipped(CM_HEADER, row), "line 2", column, "empty")
+
+
+@pytest.mark.parametrize("value", ["nan", "inf"])
+def test_a_price_that_is_not_a_finite_number_fails(value: str) -> None:
+    expect_format_error(DAY_2015, zipped(CM_HEADER, CM_ROWS[0].replace(",105.25,", f",{value},")), "CLOSE", value)
+
+
+def test_a_damaged_zip_stream_is_not_understood() -> None:
+    good = zipped(CM_HEADER, *(CM_ROWS * 200), compressed=True)
+    middle = len(good) // 2
+    damaged = good[:middle] + bytes(b ^ 0xFF for b in good[middle : middle + 40]) + good[middle + 40 :]
+    expect_format_error(DAY_2015, damaged, "unreadable zip")
+
+
+def test_a_volume_too_large_to_store_fails_instead_of_crashing() -> None:
+    huge = CM_ROWS[0].replace(",1000,", ",99999999999999999999,")
+    expect_format_error(DAY_2015, zipped(CM_HEADER, huge), "TOTTRDQTY", "out of range")
+
+
+@pytest.mark.parametrize(
+    ("header", "hint"),
+    [
+        (CM_HEADER.replace("ISIN,", "ISIN_CODE,"), "ISIN_CODE"),
+        (CM_HEADER.replace("CLOSE,", "CLOSE,CLOSE,"), "CLOSE"),
+        (CM_HEADER + "NEWCOL,", "NEWCOL"),
+    ],
+)
+def test_a_header_that_matches_no_known_layout_is_not_understood(header: str, hint: str) -> None:
+    expect_format_error(DAY_2015, zipped(header, *CM_ROWS), "unknown header", hint)
+
+
+@pytest.mark.parametrize("value", ["1_000", "-5", "1e3", "12.5"])
+def test_counts_must_be_plain_digits(value: str) -> None:
+    expect_format_error(DAY_2015, zipped(CM_HEADER, CM_ROWS[0].replace(",1000,", f",{value},")), "TOTTRDQTY")
+
+
+def test_an_oversized_cell_is_not_understood() -> None:
+    expect_format_error(
+        DAY_2015, zipped(CM_HEADER, CM_ROWS[0].replace("ALPHATEST", '"' + "A" * 200_000 + '"')), "line 2"
+    )
+
+
+def test_an_empty_date_says_the_cell_is_empty() -> None:
+    expect_format_error(DAY_2015, zipped(CM_HEADER, CM_ROWS[0].replace("09-MAR-2015", "")), "TIMESTAMP", "empty")
+
+
+def test_a_udiff_date_must_be_written_with_dashes() -> None:
+    expect_format_error(DAY_UDIFF, zipped(UDIFF_HEADER, UDIFF_ROWS[0].replace("2026-12-10", "20261210", 1)), "TradDt")

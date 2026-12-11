@@ -8,7 +8,8 @@ NSE_FORMAT_UNKNOWN and the line and column involved; nothing is guessed.
 import csv
 import io
 import zipfile
-from collections.abc import Callable, Iterator
+import zlib
+from collections.abc import Iterator
 from datetime import date
 from typing import Any, Final
 
@@ -17,12 +18,30 @@ import pyarrow as pa
 from quant.constants.errors import ErrorCode
 from quant.constants.log_events import LogEvent, LogField
 from quant.errors import AppError
-from quant.lake.nse.formats import FLOAT_FIELDS, FORMATS, INT_FIELDS, FormatSpec
+from quant.lake.nse.formats import (
+    FLOAT_FIELDS,
+    FORMATS,
+    INT64_MAX,
+    INT_FIELDS,
+    PLAIN_DECIMAL,
+    PLAIN_INTEGER,
+    REQUIRED_FIELDS,
+    FormatSpec,
+)
 from quant.lake.nse.urls import BhavcopyFile
 from quant.logs import get_logger
 
 ENCODING: Final = "utf-8-sig"
-FIRST_DATA_LINE: Final = 2
+# Everything zipfile and zlib raise for a damaged, encrypted or unsupported member.
+UNREADABLE_ZIP: Final = (
+    zipfile.BadZipFile,
+    zipfile.LargeZipFile,
+    zlib.error,
+    NotImplementedError,
+    RuntimeError,
+    EOFError,
+    UnicodeDecodeError,
+)
 
 _PRICE_FIELDS: list["pa.Field[Any]"] = [
     pa.field("date", pa.date32()),
@@ -57,50 +76,93 @@ def _csv_text(file: BhavcopyFile, data: bytes) -> str:
             if len(members) != 1:
                 raise _not_understood(file, f"zip holds {len(members)} files, expected 1")
             return archive.read(members[0]).decode(ENCODING)
-    except (zipfile.BadZipFile, UnicodeDecodeError) as err:
-        raise _not_understood(file, f"unreadable zip ({type(err).__name__})") from err
+    except UNREADABLE_ZIP as err:
+        raise _not_understood(file, f"unreadable zip ({type(err).__name__}: {err})") from err
+
+
+class _CellError(ValueError):
+    """A cell we read but refuse, with the reason in words."""
+
+
+def _header_problem(names: tuple[str, ...], spec: FormatSpec) -> str:
+    """Name what differs from the closest known layout, so a new NSE layout is easy to spot."""
+    closest = max(spec.layouts, key=lambda layout: len(set(layout) & set(names)))
+    missing = [n for n in closest if n not in names]
+    unexpected = [n for n in names if n not in closest]
+    duplicated = sorted({n for n in names if names.count(n) > 1})
+    parts = [("missing", missing), ("unexpected", unexpected), ("repeated", duplicated)]
+    found = "; ".join(f"{label} {', '.join(cols)}" for label, cols in parts if cols)
+    return f"unknown header ({found or 'columns out of order'})"
 
 
 def _locate(header: list[str], spec: FormatSpec, file: BhavcopyFile) -> dict[str, int | None]:
-    names = [name.strip() for name in header]
-    missing = [col for field, col in spec.columns.items() if col not in names and field not in spec.optional]
-    if missing:
-        raise _not_understood(file, f"missing column(s) {', '.join(missing)}")
+    names = tuple(name.strip() for name in header)
+    if names not in spec.layouts:
+        raise _not_understood(file, _header_problem(names, spec))
     return {field: names.index(col) if col in names else None for field, col in spec.columns.items()}
 
 
-def _converter(field: str) -> Callable[[str], Value]:
-    if field in FLOAT_FIELDS:
-        return float
+def _number(text: str, field: str) -> float | int:
+    pattern = PLAIN_INTEGER if field in INT_FIELDS else PLAIN_DECIMAL
+    if not pattern.fullmatch(text):
+        raise _CellError("is not a plain number")
     if field in INT_FIELDS:
-        return int
-    return str
+        if int(text) > INT64_MAX:
+            raise _CellError("is out of range")
+        return int(text)
+    return float(text)
 
 
-def _cell(cells: list[str], index: int | None, field: str, spec: FormatSpec) -> Value:
-    text = cells[index].strip() if index is not None and index < len(cells) else ""
+def _cell(text: str, field: str, spec: FormatSpec) -> Value:
     if not text:
         return None
     if field == "date":
         return spec.parse_date(text)
-    return _converter(field)(text)
+    if field in FLOAT_FIELDS or field in INT_FIELDS:
+        return _number(text, field)
+    return text
+
+
+def _records(reader: Any, file: BhavcopyFile) -> Iterator[list[str]]:
+    """The CSV records, with the reader's own errors mapped to the catalogue."""
+    try:
+        yield from reader
+    except csv.Error as err:
+        raise _not_understood(file, f"line {reader.line_num}: {err}") from err
+
+
+def _row(cells: list[str], index: dict[str, int | None], spec: FormatSpec, where: str) -> dict[str, Value]:
+    row: dict[str, Value] = {}
+    for field, position in index.items():
+        text = cells[position].strip() if position is not None else ""
+        column = spec.columns[field]
+        try:
+            row[field] = _cell(text, field, spec)
+        except ValueError as err:
+            reason = str(err) if isinstance(err, _CellError) else "is not understood"
+            raise ValueError(f"{where}, column {column}: '{text}' {reason}") from err
+        if row[field] is None and field in REQUIRED_FIELDS:
+            raise ValueError(f"{where}, column {column}: empty")
+    return row
 
 
 def _rows(text: str, spec: FormatSpec, file: BhavcopyFile) -> Iterator[dict[str, Value]]:
     reader = csv.reader(io.StringIO(text))
-    index = _locate(next(reader, []), spec, file)
-    for line, cells in enumerate(reader, start=FIRST_DATA_LINE):
-        if not any(cell.strip() for cell in cells):
+    records = _records(reader, file)
+    header = next(records, [])
+    index = _locate(header, spec, file)
+    for cells in records:
+        where = f"line {reader.line_num}"
+        if not cells:  # a truly empty line; a comma-only line is a short row and fails below
             continue
-        row: dict[str, Value] = {}
-        for field, position in index.items():
-            try:
-                row[field] = _cell(cells, position, field, spec)
-            except ValueError as err:
-                raw = cells[position] if position is not None else ""
-                raise _not_understood(file, f"line {line}, column {spec.columns[field]}: '{raw}'") from err
+        if len(cells) != len(header):
+            raise _not_understood(file, f"{where} has {len(cells)} cells, header has {len(header)}")
+        try:
+            row = _row(cells, index, spec, where)
+        except ValueError as err:
+            raise _not_understood(file, str(err)) from err
         if row["date"] != file.day:
-            raise _not_understood(file, f"line {line} is dated {row['date']}, expected {file.day}")
+            raise _not_understood(file, f"{where} is dated {row['date']}, expected {file.day}")
         yield row
 
 
@@ -111,7 +173,10 @@ def parse_bhavcopy(file: BhavcopyFile, data: bytes) -> pa.Table:
         raise _not_understood(file, "no rows after the header")
     columns: dict[str, list[Value]] = {name: [row.get(name) for row in rows] for name in PRICE_SCHEMA.names}
     columns["source"] = [spec.source] * len(rows)
-    table = pa.table(columns, schema=PRICE_SCHEMA)
+    try:
+        table = pa.table(columns, schema=PRICE_SCHEMA)
+    except (pa.ArrowException, OverflowError) as err:  # last resort; values are range-checked above
+        raise _not_understood(file, f"value out of range ({err})") from err
     get_logger().info(
         LogEvent.NSE_PARSE_SUCCEEDED,
         msg=f"Read {table.num_rows} rows from {file.name}",
