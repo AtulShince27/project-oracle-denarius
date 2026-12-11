@@ -71,6 +71,7 @@ def test_review_items_are_logged_but_capped(capsys: pytest.CaptureFixture[str]) 
     fetch = serving({MON: day_file(MON, "STEADY"), TUE: day_file(TUE, "STEADY")}, changes)
     assert link_check([MON, TUE], fetch) == EXIT_OK
     out = capsys.readouterr().out
+    assert f"rename_not_matched {many + 1}" in out
     assert out.count("lake.nse.link.review_needed") == REVIEW_LOG_LIMIT
     assert f"and {many + 1 - REVIEW_LOG_LIMIT} more" in out
 

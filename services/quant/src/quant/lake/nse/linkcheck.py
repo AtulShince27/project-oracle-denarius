@@ -5,6 +5,7 @@ instruments, and reports how many there are and what needs review. A day that
 cannot be read is reported and skipped; the run then exits as failed.
 """
 
+from collections import Counter
 from collections.abc import Callable, Iterable
 from datetime import date
 
@@ -47,9 +48,11 @@ def _report(result: LinkResult, days_read: int, days_total: int, listings: int) 
         log.warning(LogEvent.NSE_LINK_REVIEW_NEEDED, msg=f"{review.kind}: {review.detail}", kind=review.kind.value)
     hidden = len(result.reviews) - REVIEW_LOG_LIMIT
     more = f" (first {REVIEW_LOG_LIMIT} shown, and {hidden} more)" if hidden > 0 else ""
+    kinds = Counter(review.kind.value for review in result.reviews)
+    by_kind = f" [{', '.join(f'{kind} {count}' for kind, count in sorted(kinds.items()))}]" if kinds else ""
     summary = (
         f"{days_read} of {days_total} days, {listings} listings, {len(result.instruments)} instruments, "
-        f"{len(result.reviews)} to review{more}, {result.renames_outside} symbol changes outside the range"
+        f"{len(result.reviews)} to review{by_kind}{more}, {result.renames_outside} symbol changes outside the range"
     )
     if days_read == days_total:
         log.info(LogEvent.NSE_LINK_SUCCEEDED, msg=summary, **{LogField.ROWS: len(result.history)})
