@@ -62,7 +62,7 @@ class R2Storage:
     def put_bytes(self, key: str, data: bytes, *, overwrite: bool = True) -> None:
         """Write `key`. With overwrite=False the write fails with LAKE_CONFLICT if `key` exists."""
         try:
-            with timed(LogEvent.LAKE_PUT_SUCCEEDED, f"Wrote {key}", **{LogField.KEY: key, LogField.BYTES: len(data)}):
+            with timed(LogEvent.LAKE_PUT_SUCCEEDED, f"Write {key}", **{LogField.KEY: key, LogField.BYTES: len(data)}):
                 if overwrite:
                     self._client.put_object(Bucket=self._bucket, Key=key, Body=data)
                 else:
@@ -80,7 +80,7 @@ class R2Storage:
 
     def delete(self, key: str) -> None:
         try:
-            with timed(LogEvent.LAKE_DELETE_SUCCEEDED, f"Deleted {key}", **{LogField.KEY: key}):
+            with timed(LogEvent.LAKE_DELETE_SUCCEEDED, f"Delete {key}", **{LogField.KEY: key}):
                 self._client.delete_object(Bucket=self._bucket, Key=key)
         except (ClientError, BotoCoreError) as err:
             raise _to_app_error(err, "delete", key) from err
@@ -101,6 +101,6 @@ class R2Storage:
         Incomplete multipart uploads are not counted. R2 aborts them by default and
         our tmp/ lifecycle rule aborts them after 1 day, so they cannot accumulate.
         """
-        with timed(LogEvent.LAKE_LIST_SUCCEEDED, f"Measured {prefix or 'the bucket'}", **{LogField.KEY: prefix}):
+        with timed(LogEvent.LAKE_LIST_SUCCEEDED, f"Measure {prefix or 'the bucket'}", **{LogField.KEY: prefix}):
             total = sum(size for _, size in self.list_objects(prefix))
         return total

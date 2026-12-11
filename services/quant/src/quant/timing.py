@@ -34,9 +34,9 @@ def timed(event: str, msg: str, **fields: Any) -> Iterator[None]:
     except BaseException as err:
         get_logger().debug(
             failed_event(event),
-            msg=f"Failed: {msg}",
+            msg=f"{msg}: failed ({type(err).__name__})",
             **{LogField.DURATION_MS: elapsed_ms(started), LogField.REASON: type(err).__name__},
             **fields,
         )
         raise
-    get_logger().info(event, msg=msg, **{LogField.DURATION_MS: elapsed_ms(started)}, **fields)
+    get_logger().info(event, msg=f"{msg}: done", **{LogField.DURATION_MS: elapsed_ms(started)}, **fields)
