@@ -33,6 +33,10 @@ class LogEvent(StrEnum):
     NSE_LINK_PARTIAL = "lake.nse.link.partial"
     NSE_LINK_NO_SESSIONS = "lake.nse.link.no_sessions"
     NSE_LINK_RENAMES_FAILED = "lake.nse.link.renames_failed"
+    NSE_CLEAN_DAY_FAILED = "lake.nse.clean.day_failed"
+    NSE_CLEAN_YEAR_FINISHED = "lake.nse.clean.year_finished"
+    NSE_CLEAN_STOPPED = "lake.nse.clean.stopped"
+    LAKE_SNAPSHOTS_PRUNED = "lake.snapshots.pruned"
 
 
 class LogField(StrEnum):

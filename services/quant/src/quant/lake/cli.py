@@ -4,6 +4,8 @@ uv run lake check-connection [--access read|write|both]
 uv run lake size
 uv run lake nse-probe [--date YYYY-MM-DD ...] [--parse]
 uv run lake nse-link --from YYYY-MM-DD --to YYYY-MM-DD
+uv run lake nse-backfill --from-year YYYY --to-year YYYY
+uv run lake nse-update
 """
 
 import argparse
@@ -11,7 +13,7 @@ import sys
 import uuid
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Protocol
 
 from quant.config import get_settings
@@ -21,6 +23,7 @@ from quant.lake.calendars import sessions_between
 from quant.lake.connection import CheckResult, Store, check_read_key, check_write_key
 from quant.lake.constants import EXIT_FAILED, EXIT_OK, Market
 from quant.lake.guards import SizeStatus, assess_size
+from quant.lake.nse.backfill import SessionsFor, latest_session, rebuild_years, sessions_in_year, update_years
 from quant.lake.nse.download import NseDownloader, make_http_client
 from quant.lake.nse.linkcheck import link_check
 from quant.lake.nse.probe import PROBE_DEFAULT_DAYS, Fetch, probe
@@ -43,6 +46,12 @@ FetchFactory = Callable[[], AbstractContextManager[Fetch]]
 def build_fetch() -> Iterator[Fetch]:
     with make_http_client() as client:
         yield NseDownloader(client).fetch
+
+
+def build_write_lake() -> R2Storage:
+    """The job's lake: writing clean files needs the Object Read & Write key."""
+    settings = LakeSettings()
+    return R2Storage(make_client(settings, Access.WRITE), settings.r2_bucket)
 
 
 def build_storage(settings: LakeSettings, access: Access) -> SizedStore:
@@ -103,6 +112,10 @@ def _parser() -> argparse.ArgumentParser:
     nse = commands.add_parser("nse-probe", help="check this machine can download NSE's daily files (writes nothing)")
     nse.add_argument("--date", dest="dates", action="append", type=date.fromisoformat, metavar="YYYY-MM-DD")
     nse.add_argument("--parse", action="store_true", help="also read each file and report its row count")
+    backfill = commands.add_parser("nse-backfill", help="rebuild whole years of NSE clean prices (needs the write key)")
+    backfill.add_argument("--from-year", dest="first_year", required=True, type=int, metavar="YYYY")
+    backfill.add_argument("--to-year", dest="last_year", required=True, type=int, metavar="YYYY")
+    commands.add_parser("nse-update", help="rebuild the year of the latest NSE session (needs the write key)")
     linker = commands.add_parser(
         "nse-link", help="link a range of NSE days into instruments and report (writes nothing)"
     )
@@ -117,11 +130,24 @@ def main(
     storage_factory: StorageFactory = build_storage,
     settings_factory: Callable[[], LakeSettings] = LakeSettings,
     fetch_factory: FetchFactory = build_fetch,
+    lake_factory: Callable[[], R2Storage] = build_write_lake,
+    sessions_for: SessionsFor = sessions_in_year,
+    latest_session: Callable[[], date] = latest_session,
 ) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
     app = get_settings()
     configure_logging(app.log_level, json=app.log_json)
+    if args.command in ("nse-backfill", "nse-update"):
+        if args.command == "nse-backfill":
+            if args.first_year > args.last_year:
+                parser.error("--from-year must not be after --to-year")
+            years = list(range(args.first_year, args.last_year + 1))
+        else:
+            years = update_years(latest_session())
+        with fetch_factory() as fetch:
+            now = datetime.now(UTC)
+            return rebuild_years(years, lake_factory(), fetch, now=now, sessions_for=sessions_for)
     if args.command == "nse-link":
         if args.first > args.last:
             parser.error("--from must not be after --to")

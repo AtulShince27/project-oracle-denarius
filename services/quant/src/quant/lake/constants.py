@@ -27,6 +27,7 @@ LIFETIME_DAYS: Final[dict[Prefix, int | None]] = {
     Prefix.RUNS: None,
 }
 SNAPSHOTS_KEPT: Final = 3
+SNAPSHOT_KEY_TEMPLATE: Final = Prefix.SNAPSHOTS + "{run_id}/{key}"
 
 BYTES_PER_GB: Final = 1024**3
 FREE_TIER_BYTES: Final = 10 * BYTES_PER_GB
