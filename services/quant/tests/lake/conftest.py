@@ -1,0 +1,18 @@
+from collections.abc import Iterator
+
+import boto3
+import pytest
+from moto import mock_aws
+
+from quant.lake.storage import R2Storage
+
+BUCKET = "lake-test"
+
+
+@pytest.fixture
+def storage() -> Iterator[R2Storage]:
+    """An R2Storage over moto's in-memory S3: no network, no real keys."""
+    with mock_aws():
+        client = boto3.client("s3", region_name="us-east-1")
+        client.create_bucket(Bucket=BUCKET)
+        yield R2Storage(client, BUCKET)

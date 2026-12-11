@@ -1,0 +1,102 @@
+import pytest
+from botocore.exceptions import ClientError, EndpointConnectionError
+
+from quant.constants.errors import ErrorCode
+from quant.errors import AppError
+from quant.lake.storage import R2Storage
+
+
+def test_put_get_and_delete_round_trip(storage: R2Storage) -> None:
+    storage.put_bytes("tmp/a.txt", b"hello")
+    assert storage.get_bytes("tmp/a.txt") == b"hello"
+    storage.delete("tmp/a.txt")
+    assert list(storage.list_objects("tmp/")) == []
+
+
+def test_total_size_sums_every_object_under_a_prefix(storage: R2Storage) -> None:
+    storage.put_bytes("raw/x", b"12345")
+    storage.put_bytes("raw/y", b"123")
+    storage.put_bytes("tmp/z", b"1")
+    assert storage.total_size("raw/") == 8
+    assert storage.total_size() == 9
+
+
+def test_each_call_logs_its_event_with_key_and_duration(storage: R2Storage, capsys: pytest.CaptureFixture[str]) -> None:
+    storage.put_bytes("tmp/a.txt", b"hello")
+    out = capsys.readouterr().out
+    assert "lake.r2.put.succeeded" in out
+    assert "tmp/a.txt" in out
+    assert "durationMs" in out
+
+
+class _Refusing:
+    def put_object(self, **_: object) -> None:
+        raise ClientError({"Error": {"Code": "AccessDenied", "Message": "no"}}, "PutObject")
+
+
+class _Offline:
+    def put_object(self, **_: object) -> None:
+        raise EndpointConnectionError(endpoint_url="https://x.r2.cloudflarestorage.com")
+
+
+def test_access_denied_maps_to_the_catalogue_code() -> None:
+    with pytest.raises(AppError) as info:
+        R2Storage(_Refusing(), "b").put_bytes("tmp/a", b"x")  # type: ignore[arg-type]
+    assert info.value.code is ErrorCode.LAKE_ACCESS_DENIED
+
+
+def test_network_failure_maps_to_unavailable() -> None:
+    with pytest.raises(AppError) as info:
+        R2Storage(_Offline(), "b").put_bytes("tmp/a", b"x")  # type: ignore[arg-type]
+    assert info.value.code is ErrorCode.LAKE_UNAVAILABLE
+
+
+def test_secrets_are_never_logged(storage: R2Storage, capsys: pytest.CaptureFixture[str]) -> None:
+    storage.put_bytes("tmp/a", b"x")
+    assert "secret" not in capsys.readouterr().out.lower()
+
+
+class _ClientErrors:
+    def __init__(self, code: str) -> None:
+        self.code = code
+
+    def _raise(self, **_: object) -> None:
+        raise ClientError({"Error": {"Code": self.code, "Message": "x"}}, "Op")
+
+    get_object = delete_object = _raise
+
+    def get_paginator(self, _: str) -> "_ClientErrors":
+        return self
+
+    def paginate(self, **_: object) -> None:
+        self._raise()
+
+
+@pytest.mark.parametrize("call", ["get", "delete", "list"])
+def test_every_operation_maps_errors(call: str) -> None:
+    store = R2Storage(_ClientErrors("AccessDenied"), "b")  # type: ignore[arg-type]
+    with pytest.raises(AppError) as info:
+        if call == "get":
+            store.get_bytes("k")
+        elif call == "delete":
+            store.delete("k")
+        else:
+            list(store.list_objects("p/"))
+    assert info.value.code is ErrorCode.LAKE_ACCESS_DENIED
+
+
+def test_client_points_at_the_account_endpoint() -> None:
+    from pydantic import SecretStr
+
+    from quant.lake.settings import Access, LakeSettings
+    from quant.lake.storage import make_client
+
+    settings = LakeSettings(
+        r2_account_id="acct",
+        r2_bucket="b",
+        r2_access_key_id="id",
+        r2_secret_access_key=SecretStr("s"),
+        _env_file=None,
+    )
+    client = make_client(settings, Access.WRITE)
+    assert client.meta.endpoint_url == "https://acct.r2.cloudflarestorage.com"

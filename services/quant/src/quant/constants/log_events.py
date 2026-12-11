@@ -9,6 +9,17 @@ class LogEvent(StrEnum):
     HTTP_COMPLETED = "http.request.completed"
     HTTP_REJECTED = "http.request.rejected"
     HTTP_FAILED = "http.request.failed"
+    CALENDAR_HOLIDAYS_UNCONFIRMED = "calendar.holidays.unconfirmed"
+    LAKE_PUT_SUCCEEDED = "lake.r2.put.succeeded"
+    LAKE_GET_SUCCEEDED = "lake.r2.get.succeeded"
+    LAKE_DELETE_SUCCEEDED = "lake.r2.delete.succeeded"
+    LAKE_LIST_SUCCEEDED = "lake.r2.list.succeeded"
+    LAKE_REQUEST_FAILED = "lake.r2.request.failed"
+    LAKE_RUN_RECORDED = "lake.run.recorded"
+    LAKE_ROWS_QUARANTINED = "lake.rows.quarantined"
+    LAKE_CHECK_PASSED = "lake.connection.check_passed"
+    LAKE_CHECK_FAILED = "lake.connection.check_failed"
+    LAKE_SIZE_MEASURED = "lake.size.measured"
 
 
 class LogField(StrEnum):
@@ -21,6 +32,11 @@ class LogField(StrEnum):
     METHOD = "method"
     PATH = "path"
     STATUS = "status"
+    KEY = "key"
+    BYTES = "bytes"
+    ROWS = "rows"
+    ACCESS = "access"
+    MARKET = "market"
 
 
 class Outcome(StrEnum):

@@ -1,0 +1,61 @@
+"""Lake layout, lifetimes, freshness and size limits (engineering standards, rule 9)."""
+
+from datetime import date
+from enum import StrEnum
+from typing import Final
+
+
+class Prefix(StrEnum):
+    RAW = "raw/"
+    CLEAN = "clean/"
+    RESEARCH = "research/"
+    SNAPSHOTS = "snapshots/"
+    QUARANTINE = "quarantine/"
+    TMP = "tmp/"
+    RUNS = "runs/"
+
+
+# Days each prefix is kept; None means forever. R2 lifecycle rules (set in the
+# Cloudflare dashboard) and a bucket lock on raw/ enforce these; tests pin them.
+LIFETIME_DAYS: Final[dict[Prefix, int | None]] = {
+    Prefix.RAW: None,
+    Prefix.CLEAN: None,
+    Prefix.RESEARCH: None,
+    Prefix.SNAPSHOTS: 30,
+    Prefix.QUARANTINE: 30,
+    Prefix.TMP: 1,
+    Prefix.RUNS: None,
+}
+SNAPSHOTS_KEPT: Final = 3
+
+BYTES_PER_GB: Final = 1024**3
+FREE_TIER_BYTES: Final = 10 * BYTES_PER_GB
+SIZE_WARN_BYTES: Final = 7 * BYTES_PER_GB
+SIZE_STOP_BYTES: Final = 9 * BYTES_PER_GB
+
+FRESHNESS_WARN_SESSIONS: Final = 1
+FRESHNESS_BLOCK_SESSIONS: Final = 3
+
+
+class Market(StrEnum):
+    INDIA = "IN"
+    US = "US"
+
+
+# exchange_calendars codes. NSE and BSE close on the same trading holidays,
+# so the BSE calendar (XBOM) serves NSE too.
+CALENDAR_CODE: Final[dict[Market, str]] = {Market.INDIA: "XBOM", Market.US: "XNYS"}
+CALENDAR_START: Final = "2006-01-01"
+# Sessions to look back when no data exists yet; any value above the block
+# threshold marks the market stale.
+NO_DATA_MISSED_SESSIONS: Final = 10_000
+
+# Indian trading holidays beyond the calendar library's coverage, from NSE
+# circulars. Source and as-of date per year. 2027: NSE circular not yet
+# published as of 2026-12-11; add the dates when it is.
+INDIA_EXTRA_HOLIDAYS: Final[frozenset[date]] = frozenset()
+
+R2_ENDPOINT_TEMPLATE: Final = "https://{account_id}.r2.cloudflarestorage.com"
+R2_REGION: Final = "auto"
+PROBE_KEY_TEMPLATE: Final = Prefix.TMP + "connection-check/{run_id}.txt"
+PROBE_BODY: Final = b"oracle-denarius connection check"

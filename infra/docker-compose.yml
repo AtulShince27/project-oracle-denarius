@@ -1,9 +1,29 @@
-# Local infrastructure. Phase 0: SonarQube only. Later phases add PostgreSQL/TimescaleDB and Redis here.
+# Local infrastructure.
+#   pnpm db:up        start the app database (PostgreSQL) on 127.0.0.1:${APP_DB_PORT:-5432}
 #   pnpm sonar:up     start SonarQube on http://localhost:9000 (first login admin/admin, you'll be asked to change it)
 #   pnpm infra:down   stop everything (data persists in the named volumes)
 name: oracle-denarius
 
 services:
+  # App data (watchlist now; users and holdings later). Market data lives in R2, not here.
+  # Local-only credentials come from the root .env (see .env.example); the port is bound to localhost.
+  app-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${APP_DB_USER:-oracle}
+      POSTGRES_PASSWORD: ${APP_DB_PASSWORD:-oracle-local}
+      POSTGRES_DB: ${APP_DB_NAME:-oracle_denarius}
+    ports:
+      - '127.0.0.1:${APP_DB_PORT:-5432}:5432'
+    volumes:
+      - app-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${APP_DB_USER:-oracle} -d ${APP_DB_NAME:-oracle_denarius}']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
   sonarqube-db:
     image: postgres:17-alpine
     environment:
@@ -37,6 +57,7 @@ services:
     restart: unless-stopped
 
 volumes:
+  app-db:
   sonarqube-db:
   sonarqube-data:
   sonarqube-extensions:

@@ -1,7 +1,6 @@
 """structlog set-up. Request-scoped fields (reqId) ride on contextvars."""
 
 import logging
-import sys
 
 import structlog
 
@@ -22,7 +21,9 @@ def configure_logging(level: str, json: bool) -> None:
             renderer,
         ],
         wrapper_class=structlog.make_filtering_bound_logger(logging.getLevelNamesMapping()[level.upper()]),
-        logger_factory=structlog.PrintLoggerFactory(sys.stdout),
+        # No file argument: each logger resolves sys.stdout when created, so a stream
+        # swapped out later (by a test or a redirect) is never written to after closing.
+        logger_factory=structlog.PrintLoggerFactory(),
         cache_logger_on_first_use=False,
     )
     structlog.contextvars.bind_contextvars(service=SERVICE_NAME)
