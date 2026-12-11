@@ -4,13 +4,13 @@ For each session: reuse the raw file if the lake has it, else download and store
 Rows that fail a check go to quarantine/ and fail the run; big moves are only counted for
 review. The previous clean file is snapshotted before it is replaced, the bucket size is
 checked before anything is written, and every rebuild leaves one row in the run log.
-Rebuilding a year twice from the same raw files gives the same clean file.
+Rebuilding a year from the same raw files gives the same rows; only ingested_at is restamped.
 """
 
 import io
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -109,16 +109,23 @@ def _guard_size(measure: Callable[[], int]) -> None:
 
 
 def _write(store: R2Storage, year: int, run_id: str, passed: pa.Table, failed: pa.Table) -> None:
-    key = clean_key(year)
-    snapshot(store, key, run_id)
-    store.put_bytes(key, _parquet(passed))
-    if failed.num_rows:
-        store.put_bytes(
-            CLEAN_QUARANTINE_KEY_TEMPLATE.format(run_id=run_id, year=year), _parquet(failed), overwrite=False
+    """Quarantine first, then snapshot and replace clean: failing rows are never lost between the two."""
+    try:
+        if failed.num_rows:
+            quarantine = CLEAN_QUARANTINE_KEY_TEMPLATE.format(run_id=run_id, year=year)
+            store.put_bytes(quarantine, _parquet(failed), overwrite=False)
+        key = clean_key(year)
+        snapshot(store, key, run_id)
+        store.put_bytes(key, _parquet(passed))
+    except AppError as err:
+        detail = (
+            f"{year}: writing run {run_id} stopped part-way; check quarantine/, snapshots/ and clean/. {err.detail}"
         )
+        raise AppError(err.code, detail) from err
 
 
 def _finish(store: R2Storage, result: YearResult, run_id: str, started: datetime, checks_failed: int) -> YearResult:
+    _log_year(result)  # before the run-log write, so the outcome is visible even if that write fails
     record_run(
         store,
         RunRecord(
@@ -126,13 +133,17 @@ def _finish(store: R2Storage, result: YearResult, run_id: str, started: datetime
             job=CLEAN_JOB,
             dataset=DATASET_TEMPLATE.format(year=result.year),
             started_at=started,
-            finished_at=started,
+            finished_at=datetime.now(UTC),
             rows_in=result.rows_in,
             rows_out=result.rows_out,
             checks_failed=checks_failed,
             outcome=result.outcome.value,
         ),
     )
+    return result
+
+
+def _log_year(result: YearResult) -> None:
     log = get_logger().info if result.outcome is Outcome.SUCCEEDED else get_logger().warning
     log(
         LogEvent.NSE_CLEAN_YEAR_FINISHED,
@@ -143,7 +154,6 @@ def _finish(store: R2Storage, result: YearResult, run_id: str, started: datetime
         ),
         **{LogField.ROWS: result.rows_out, LogField.OUTCOME: result.outcome.value},
     )
-    return result
 
 
 def rebuild_year(
@@ -157,6 +167,9 @@ def rebuild_year(
     measure: Callable[[], int] | None = None,
 ) -> YearResult:
     """Rebuild clean prices for `year` from every session in `sessions` (that year's calendar)."""
+    if not sessions:
+        get_logger().warning(LogEvent.NSE_CLEAN_NO_SESSIONS, msg=f"{year}: no NSE sessions to rebuild; nothing written")
+        return YearResult(year, Outcome.FAILED)
     _guard_size(measure or store.total_size)
     tables, missing, failed_days = _read_days(store, fetch, sessions)
     if not tables:

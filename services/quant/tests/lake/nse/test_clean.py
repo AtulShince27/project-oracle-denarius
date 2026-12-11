@@ -134,3 +134,43 @@ def test_a_lake_that_refuses_reads_stops_the_rebuild_instead_of_marking_days_mis
     with pytest.raises(AppError) as info:
         rebuild_year(Refusing(storage, code), Fetch({MON: day_zip(MON)}), 2015, [MON], run_id="x", now=NOW)
     assert info.value.code is code
+
+
+def test_a_rebuild_from_the_same_raw_files_keeps_the_same_rows_and_only_restamps_them(storage: R2Storage) -> None:
+    fetch = Fetch({MON: day_zip(MON), TUE: day_zip(TUE)})
+    rebuild(storage, fetch, [MON, TUE])
+    first = read_clean(storage)
+    rebuild_year(storage, fetch, 2015, [MON, TUE], run_id="20261212T120000Z-b", now=datetime(2026, 12, 12, tzinfo=UTC))
+    second = read_clean(storage)
+    without_stamp = [{k: v for k, v in r.items() if k != "ingested_at"} for r in first]
+    assert [{k: v for k, v in r.items() if k != "ingested_at"} for r in second] == without_stamp
+    assert {r["ingested_at"] for r in second} == {datetime(2026, 12, 12, tzinfo=UTC)}
+
+
+def test_a_year_with_no_sessions_says_so_and_writes_nothing(
+    storage: R2Storage, capsys: pytest.CaptureFixture[str]
+) -> None:
+    result = rebuild(storage, Fetch({}), [])
+    assert result.outcome is Outcome.FAILED
+    assert "no NSE sessions" in capsys.readouterr().out
+    assert list(storage.list_objects()) == []
+
+
+class QuarantineFails(R2Storage):
+    """The quarantine write fails: the clean file must not have been replaced yet."""
+
+    def __init__(self, inner: R2Storage) -> None:
+        self.__dict__.update(inner.__dict__)
+
+    def put_bytes(self, key: str, data: bytes, *, overwrite: bool = True) -> None:
+        if key.startswith("quarantine/"):
+            raise AppError(ErrorCode.LAKE_UNAVAILABLE)
+        super().put_bytes(key, data, overwrite=overwrite)
+
+
+def test_quarantine_is_written_before_the_clean_file_is_replaced(storage: R2Storage) -> None:
+    bad = "BADTEST,EQ,100,110,95,0,105,100,1000,105000,{d},10,INE000Z09999,"
+    with pytest.raises(AppError) as info:
+        rebuild(QuarantineFails(storage), Fetch({MON: day_zip(MON, bad)}), [MON])
+    assert "20261211T120000Z-a" in info.value.detail
+    assert [key for key, _ in storage.list_objects("clean/")] == []

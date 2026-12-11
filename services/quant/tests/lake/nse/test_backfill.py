@@ -92,3 +92,68 @@ def test_a_lake_that_refuses_stops_every_year_at_once(storage: R2Storage, capsys
     out = capsys.readouterr().out
     assert out.count("lake.nse.clean.stopped") == 1
     assert "LAKE_ACCESS_DENIED" in out
+
+
+def test_one_backfill_is_one_run_so_every_year_keeps_its_snapshot(storage: R2Storage) -> None:
+    years = list(range(2010, 2016))  # more years than SNAPSHOTS_KEPT
+
+    def one_day(year: int) -> list[date]:
+        return [date(year, 3, 9) if date(year, 3, 9).weekday() < 5 else date(year, 3, 10)]
+
+    files = {}
+    for year in years:
+        day = one_day(year)[0]
+        files[day] = day_zip(day).replace(b"09-MAR-2015", f"{day:%d}-MAR-{day:%Y}".encode())
+    fetch = Fetch(files)
+    rebuild_years(years, storage, fetch, now=NOW, sessions_for=one_day)  # writes clean files
+    later = datetime(2026, 12, 12, 12, 0, tzinfo=UTC)
+    rebuild_years(years, storage, fetch, now=later, sessions_for=one_day)  # snapshots them
+    snapshotted = {key.split("year=")[1][:4] for key, _ in storage.list_objects("snapshots/")}
+    assert snapshotted == {str(y) for y in years}
+
+
+@pytest.mark.parametrize(
+    ("latest", "years"),
+    [
+        (date(2026, 12, 10), [2026]),
+        (date(2027, 1, 4), [2026, 2027]),
+        (date(2027, 1, 29), [2026, 2027]),
+        (date(2027, 2, 1), [2027]),
+    ],
+)
+def test_update_in_january_also_rebuilds_last_year_so_late_december_is_never_missed(
+    latest: date, years: list[int]
+) -> None:
+    assert update_years(latest) == years
+
+
+def test_missing_lake_settings_stop_with_a_clear_error_not_a_traceback(capsys: pytest.CaptureFixture[str]) -> None:
+    from quant.constants.errors import ErrorCode
+    from quant.errors import AppError
+
+    def unconfigured() -> R2Storage:
+        raise AppError(ErrorCode.LAKE_NOT_CONFIGURED)
+
+    code = main(["nse-update"], lake_factory=unconfigured, latest_session=lambda: D2015, sessions_for=sessions)
+    assert code == EXIT_FAILED
+    assert "LAKE_NOT_CONFIGURED" in capsys.readouterr().out
+
+
+def test_an_unexpected_error_stops_the_run_with_a_code_and_names_the_skipped_years(
+    storage: R2Storage, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def broken(year: int) -> list[date]:
+        raise RuntimeError("calendar exploded")
+
+    assert rebuild_years([2015, 2016], storage, Fetch({}), now=NOW, sessions_for=broken) == EXIT_FAILED
+    out = capsys.readouterr().out
+    assert "INTERNAL" in out
+    assert "not attempted: 2016" in out
+
+
+@pytest.mark.parametrize(
+    "argv", [["--from-year", "2005", "--to-year", "2006"], ["--from-year", "2015", "--to-year", "2099"]]
+)
+def test_cli_backfill_refuses_years_outside_the_lake(storage: R2Storage, argv: list[str]) -> None:
+    with pytest.raises(SystemExit):
+        main(["nse-backfill", *argv], lake_factory=lambda: storage, latest_session=lambda: date(2026, 12, 10))

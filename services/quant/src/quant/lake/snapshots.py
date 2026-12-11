@@ -33,15 +33,18 @@ def snapshot(store: SnapshotStore, key: str, run_id: str) -> str | None:
         raise
     target = SNAPSHOT_KEY_TEMPLATE.format(run_id=run_id, key=key)
     store.put_bytes(target, data, overwrite=False)
-    prune(store)
+    prune(store, keep=run_id)
     return target
 
 
-def prune(store: SnapshotStore) -> list[str]:
-    """Delete every snapshot run except the newest SNAPSHOTS_KEPT. Run ids start with a UTC timestamp."""
+def prune(store: SnapshotStore, *, keep: str | None = None) -> list[str]:
+    """Delete every snapshot run except the newest SNAPSHOTS_KEPT and `keep` (the run being written).
+
+    Run ids start with a UTC timestamp, so they sort by time.
+    """
     keys = [key for key, _ in store.list_objects(Prefix.SNAPSHOTS)]
     runs = sorted({key.split("/")[RUN_PART] for key in keys})
-    dropped = runs[:-SNAPSHOTS_KEPT]
+    dropped = [run for run in runs[:-SNAPSHOTS_KEPT] if run != keep]
     for key in keys:
         if key.split("/")[RUN_PART] in dropped:
             store.delete(key)

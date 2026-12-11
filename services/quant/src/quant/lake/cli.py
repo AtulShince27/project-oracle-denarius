@@ -21,7 +21,7 @@ from quant.constants.log_events import LogEvent, LogField
 from quant.errors import AppError
 from quant.lake.calendars import sessions_between
 from quant.lake.connection import CheckResult, Store, check_read_key, check_write_key
-from quant.lake.constants import EXIT_FAILED, EXIT_OK, Market
+from quant.lake.constants import EXIT_FAILED, EXIT_OK, FIRST_LAKE_YEAR, Market
 from quant.lake.guards import SizeStatus, assess_size
 from quant.lake.nse.backfill import SessionsFor, latest_session, rebuild_years, sessions_in_year, update_years
 from quant.lake.nse.download import NseDownloader, make_http_client
@@ -124,6 +124,18 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _years(parser: argparse.ArgumentParser, args: argparse.Namespace, latest: date) -> list[int]:
+    if args.command == "nse-update":
+        return update_years(latest)
+    first, last = args.first_year, args.last_year
+    if first > last:
+        parser.error("--from-year must not be after --to-year")
+    if first < FIRST_LAKE_YEAR or last > latest.year:
+        parser.error(f"years must lie between {FIRST_LAKE_YEAR} and {latest.year}")
+    years: list[int] = list(range(first, last + 1))
+    return years
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -139,15 +151,14 @@ def main(
     app = get_settings()
     configure_logging(app.log_level, json=app.log_json)
     if args.command in ("nse-backfill", "nse-update"):
-        if args.command == "nse-backfill":
-            if args.first_year > args.last_year:
-                parser.error("--from-year must not be after --to-year")
-            years = list(range(args.first_year, args.last_year + 1))
-        else:
-            years = update_years(latest_session())
+        years = _years(parser, args, latest_session())
+        try:
+            lake = lake_factory()  # settings first: a missing key stops here, before any download
+        except AppError as err:
+            get_logger().error(LogEvent.NSE_CLEAN_STOPPED, msg=err.detail, **{LogField.CODE: err.code.value})
+            return EXIT_FAILED
         with fetch_factory() as fetch:
-            now = datetime.now(UTC)
-            return rebuild_years(years, lake_factory(), fetch, now=now, sessions_for=sessions_for)
+            return rebuild_years(years, lake, fetch, now=datetime.now(UTC), sessions_for=sessions_for)
     if args.command == "nse-link":
         if args.first > args.last:
             parser.error("--from must not be after --to")
