@@ -2,7 +2,7 @@
 
 uv run lake check-connection [--access read|write|both]
 uv run lake size
-uv run lake nse-probe [--date YYYY-MM-DD ...]
+uv run lake nse-probe [--date YYYY-MM-DD ...] [--parse]
 """
 
 import argparse
@@ -99,6 +99,7 @@ def _parser() -> argparse.ArgumentParser:
     commands.add_parser("size", help="measure the bucket against the 7 GB warn and 9 GB stop limits")
     nse = commands.add_parser("nse-probe", help="check this machine can download NSE's daily files (writes nothing)")
     nse.add_argument("--date", dest="dates", action="append", type=date.fromisoformat, metavar="YYYY-MM-DD")
+    nse.add_argument("--parse", action="store_true", help="also read each file and report its row count")
     return parser
 
 
@@ -114,7 +115,7 @@ def main(
     configure_logging(app.log_level, json=app.log_json)
     if args.command == "nse-probe":
         with fetch_factory() as fetch:
-            return probe(args.dates or PROBE_DEFAULT_DAYS, fetch)
+            return probe(args.dates or PROBE_DEFAULT_DAYS, fetch, parse=args.parse)
     lake_settings = settings_factory()
     if args.command == "size":
         return size(lake_settings, storage_factory)
