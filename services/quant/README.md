@@ -47,7 +47,9 @@ Parquet files in Cloudflare R2, read with DuckDB. Layout, lifetimes and limits f
 | `nse/renames.py` | Reads NSE's `symbolchange.csv` (old symbol, new symbol, effective date), exact layout only |
 | `nse/checks.py` | Row checks before clean/: no duplicate day+symbol+series, a close above zero, other prices above zero when present, low and high bracketing open and close. Failing rows go to `quarantine/` and fail the run. Moves over 25% are counted for review only (splits, until milestone 3) |
 | `nse/clean.py` | Rebuilds one year: reuses raw files already in the lake, downloads the rest, parses, checks, snapshots the previous clean file (last 3 runs kept), writes `clean/prices/market=IN/year=<yyyy>/part.parquet` with `ingested_at`, and logs the run. Checks the 9 GB stop first; a lake that refuses stops the run instead of marking days missing |
-| `nse/backfill.py` | `lake nse-backfill --from-year --to-year` (2006 to this year) and `lake nse-update` (the year of the latest completed session; in January the previous year too). One command is one run id. Both need the write key; a lake refusal or unexpected error stops the run and lists the years not attempted |
+| `nse/backfill.py` | `lake nse-backfill --from-year --to-year` (2006 to this year) and `lake nse-update` (the year of the latest completed session; in January the previous year too). One command is one run id. Both need the write key, and both rebuild the instruments table at the end with the same run id; a lake refusal or unexpected error stops the run and lists the years not attempted |
+| `nse/instrument_table.py` | `lake nse-instruments`: links the identity columns of every clean year into `clean/instruments/market=IN/{history,instruments,reviews}.parquet`, with NSE's symbol-change list (a dated copy kept in `raw/`; the latest copy is used if NSE is down) and the owner's overrides |
+| `nse/overrides.py`, `nse/overrides.toml` | The owner's list of listings to link by hand (`[[link]]` with a reason and two or more listings). A bad entry stops the build with `LAKE_OVERRIDE_INVALID` |
 | `snapshots.py` | Copies a file to `snapshots/<run>/` before it is replaced and keeps only the newest 3 runs |
 | `nse/linkcheck.py` | `lake nse-link`: runs the linker on real files for a range of days and reports instruments and review items, writing nothing |
 | `nse/probe.py` | Downloads a few days and logs size and checksum, writing nothing; `--parse` also reads each file and reports its row count |
@@ -63,6 +65,7 @@ pnpm lake:nse-probe --parse              # also read each file and report its ro
 pnpm lake:nse-link --from 2010-01-01 --to 2010-03-31  # link real days into instruments and report
 pnpm lake:nse-backfill --from-year 2025 --to-year 2026 # rebuild clean years (write key only)
 pnpm lake:nse-update                                   # rebuild this year (write key only)
+pnpm lake:nse-instruments                              # rebuild the instruments table only (write key only)
 ```
 
 Company ids live in `clean/instruments/` (next PR), not in the yearly price files: an id depends on a company's whole history, so keeping them apart lets a single year rebuild on its own.

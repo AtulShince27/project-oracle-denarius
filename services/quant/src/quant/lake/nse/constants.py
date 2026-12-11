@@ -88,3 +88,11 @@ CLEAN_QUARANTINE_KEY_TEMPLATE: Final = Prefix.QUARANTINE + "nse_prices/{run_id}/
 CLEAN_JOB: Final = "nse_clean"
 DATASET_TEMPLATE: Final = "nse_prices_{year}"
 INGESTED_AT: Final = "ingested_at"  # every clean row carries source (from the parser) and this
+
+# Instrument tables (task 4b): rebuilt whole from every clean year.
+CLEAN_PRICES_PREFIX: Final = Prefix.CLEAN + "prices/market=IN/"
+INSTRUMENTS_KEY_TEMPLATE: Final = Prefix.CLEAN + "instruments/market=IN/{table}.parquet"
+INSTRUMENTS_JOB: Final = "nse_instruments"
+INSTRUMENTS_DATASET: Final = "nse_instruments"
+# NSE's symbol-change list changes over time, so each day's copy is kept, dated, in raw/.
+SYMBOL_CHANGES_RAW_TEMPLATE: Final = Prefix.RAW + "nse/reference/symbolchange/{day}.csv"

@@ -36,24 +36,10 @@ from quant.lake.nse.identity import (
     Review,
     ReviewKind,
 )
+from quant.lake.nse.overrides import LinkOverride, resolve
+from quant.lake.unionfind import Groups
 
 __all__ = ["HistoryRow", "Instrument", "LinkResult", "Listing", "Rename", "Review", "ReviewKind", "link"]
-
-
-class _Groups:
-    """Union-find over listing positions."""
-
-    def __init__(self, size: int) -> None:
-        self._parent = list(range(size))
-
-    def find(self, i: int) -> int:
-        while self._parent[i] != i:
-            self._parent[i] = self._parent[self._parent[i]]
-            i = self._parent[i]
-        return i
-
-    def join(self, a: int, b: int) -> None:
-        self._parent[self.find(b)] = self.find(a)
 
 
 def _sort_key(item: Listing) -> tuple[date, str, str, str]:
@@ -84,7 +70,7 @@ class _Linker:
         self.listings = listings
         self.after = dict(itertools.pairwise(days))
         self.position = {day: i for i, day in enumerate(days)}
-        self.groups = _Groups(len(listings))
+        self.groups = Groups(len(listings))
         self.reviews: list[Review] = []
 
     def review(self, kind: ReviewKind, detail: str) -> None:
@@ -112,7 +98,9 @@ class _Linker:
                     )
                     latest = b if later.last > earlier.last else latest
                     continue
-                if not self._continues(earlier, later):
+                if self.groups.find(latest) == self.groups.find(b):
+                    pass  # already one company (an owner override): nothing to decide
+                elif not self._continues(earlier, later):
                     self.review(
                         ReviewKind.SYMBOL_REUSED_AFTER_GAP,
                         f"{symbol}: {_isin(earlier)} until {earlier.last}, {_isin(later)} from {later.first}; "
@@ -172,6 +160,13 @@ class _Linker:
             return f"{symbol} never traded"
         return f"{symbol} {end} traded {', '.join(str(d) for d in days)}"
 
+    def join_overrides(self, overrides: Iterable[LinkOverride]) -> None:
+        """The owner's decisions come first; the rules then skip what they have already joined."""
+        for override in overrides:
+            positions = [resolve(ref, self.listings) for ref in override.listings]
+            for other in positions[1:]:
+                self.groups.join(positions[0], other)
+
     def members(self) -> list[list[Listing]]:
         grouped: dict[int, list[Listing]] = defaultdict(list)
         for i, item in enumerate(self.listings):
@@ -222,7 +217,12 @@ def _checkable(renames: Iterable[Rename], days: Sequence[date]) -> tuple[list[tu
     return inside, outside
 
 
-def link(listings: Iterable[Listing], sessions: Iterable[date], renames: Iterable[Rename]) -> LinkResult:
+def link(
+    listings: Iterable[Listing],
+    sessions: Iterable[date],
+    renames: Iterable[Rename],
+    overrides: Iterable[LinkOverride] = (),
+) -> LinkResult:
     """Link listings over `sessions`, the full trading calendar for the period, including days not read."""
     ordered = sorted(set(listings), key=_sort_key)
     days = sorted(set(sessions))
@@ -230,6 +230,7 @@ def link(listings: Iterable[Listing], sessions: Iterable[date], renames: Iterabl
         return LinkResult([], [], [], len(list(renames)))
     changes, outside = _checkable(renames, days)
     linker = _Linker(ordered, days)
+    linker.join_overrides(overrides)
     linker.join_shared_isins()
     linker.join_continuations({(r.old, start) for r, start in changes} | {(r.new, start) for r, start in changes})
     linker.join_renames(changes)

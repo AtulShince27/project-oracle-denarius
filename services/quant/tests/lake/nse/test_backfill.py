@@ -17,6 +17,17 @@ def sessions(year: int) -> list[date]:
     return {2015: [D2015], 2016: [D2016]}[year]
 
 
+CHANGES = b"NAME OF THE COMPANY,OLD SYMBOL,NEW SYMBOL,EFFECTIVE DATE\nA,X,Y,10-MAR-2015\n"
+
+
+def with_changes(fetch: Fetch) -> Fetch:
+    """Backfill and update also rebuild the instrument table, which needs NSE's symbol-change list."""
+    from quant.lake.nse.constants import SYMBOL_CHANGES_URL
+
+    fetch.files[SYMBOL_CHANGES_URL] = CHANGES
+    return fetch
+
+
 def zip_for(day: date) -> bytes:
     stamp = f"{day:%d}-MAR-{day:%Y}"
     return day_zip(day).replace(b"09-MAR-2015", stamp.encode())
@@ -44,7 +55,7 @@ def test_update_rebuilds_the_year_of_the_latest_completed_session() -> None:
 
 
 def test_cli_backfill_rebuilds_the_years_asked_for(storage: R2Storage) -> None:
-    fetch = Fetch({D2015: zip_for(D2015)})
+    fetch = with_changes(Fetch({D2015: zip_for(D2015)}))
     code = main(
         ["nse-backfill", "--from-year", "2015", "--to-year", "2015"],
         fetch_factory=lambda: nullcontext(fetch),
@@ -52,7 +63,7 @@ def test_cli_backfill_rebuilds_the_years_asked_for(storage: R2Storage) -> None:
         sessions_for=sessions,
     )
     assert code == EXIT_OK
-    assert [key for key, _ in storage.list_objects("clean/")] == [clean_key(2015)]
+    assert [key for key, _ in storage.list_objects("clean/prices/")] == [clean_key(2015)]
 
 
 def test_cli_backfill_refuses_a_range_that_ends_before_it_starts(storage: R2Storage) -> None:
@@ -61,7 +72,7 @@ def test_cli_backfill_refuses_a_range_that_ends_before_it_starts(storage: R2Stor
 
 
 def test_cli_update_rebuilds_the_current_year(storage: R2Storage) -> None:
-    fetch = Fetch({D2015: zip_for(D2015)})
+    fetch = with_changes(Fetch({D2015: zip_for(D2015)}))
     code = main(
         ["nse-update"],
         fetch_factory=lambda: nullcontext(fetch),
@@ -157,3 +168,44 @@ def test_an_unexpected_error_stops_the_run_with_a_code_and_names_the_skipped_yea
 def test_cli_backfill_refuses_years_outside_the_lake(storage: R2Storage, argv: list[str]) -> None:
     with pytest.raises(SystemExit):
         main(["nse-backfill", *argv], lake_factory=lambda: storage, latest_session=lambda: date(2026, 12, 10))
+
+
+def test_backfill_then_rebuilds_the_instrument_table_in_the_same_run(storage: R2Storage) -> None:
+    from quant.lake.nse.constants import SYMBOL_CHANGES_URL
+    from quant.lake.nse.instrument_table import INSTRUMENTS_KEY
+
+    fetch = Fetch({D2015: zip_for(D2015)})
+    fetch.files[SYMBOL_CHANGES_URL] = b"NAME OF THE COMPANY,OLD SYMBOL,NEW SYMBOL,EFFECTIVE DATE\nA,X,Y,10-MAR-2015\n"
+    code = main(
+        ["nse-backfill", "--from-year", "2015", "--to-year", "2015"],
+        fetch_factory=lambda: nullcontext(fetch),
+        lake_factory=lambda: storage,
+        sessions_for=sessions,
+        latest_session=lambda: date(2026, 12, 10),
+    )
+    assert code == EXIT_OK
+    assert INSTRUMENTS_KEY in {key for key, _ in storage.list_objects("clean/instruments/")}
+    run_ids = {key.split("/")[-1].split("-nse_")[0] for key, _ in storage.list_objects("runs/")}
+    assert len(run_ids) == 1
+
+
+def test_cli_instruments_alone_rebuilds_the_table(storage: R2Storage) -> None:
+    from quant.lake.nse.constants import SYMBOL_CHANGES_URL
+
+    fetch = Fetch({D2015: zip_for(D2015)})
+    rebuild_years([2015], storage, fetch, now=NOW, sessions_for=sessions)
+    fetch.files[SYMBOL_CHANGES_URL] = b"NAME OF THE COMPANY,OLD SYMBOL,NEW SYMBOL,EFFECTIVE DATE\nA,X,Y,10-MAR-2015\n"
+    assert main(["nse-instruments"], fetch_factory=lambda: nullcontext(fetch), lake_factory=lambda: storage) == EXIT_OK
+
+
+def test_an_instrument_table_failure_stops_with_a_code(storage: R2Storage, capsys: pytest.CaptureFixture[str]) -> None:
+    from quant.constants.errors import ErrorCode
+    from quant.lake.nse.backfill import rebuild_instrument_table
+    from tests.lake.nse.test_clean import Refusing
+
+    rebuild_years([2015], storage, Fetch({D2015: zip_for(D2015)}), now=NOW, sessions_for=sessions)
+    code = rebuild_instrument_table(Refusing(storage, ErrorCode.LAKE_UNAVAILABLE), Fetch({}), now=NOW)
+    assert code == EXIT_FAILED
+    out = capsys.readouterr().out
+    assert "stopped at instruments" in out
+    assert "LAKE_UNAVAILABLE" in out

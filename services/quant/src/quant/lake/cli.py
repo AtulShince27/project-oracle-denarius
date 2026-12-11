@@ -6,6 +6,7 @@ uv run lake nse-probe [--date YYYY-MM-DD ...] [--parse]
 uv run lake nse-link --from YYYY-MM-DD --to YYYY-MM-DD
 uv run lake nse-backfill --from-year YYYY --to-year YYYY
 uv run lake nse-update
+uv run lake nse-instruments
 """
 
 import argparse
@@ -23,7 +24,15 @@ from quant.lake.calendars import sessions_between
 from quant.lake.connection import CheckResult, Store, check_read_key, check_write_key
 from quant.lake.constants import EXIT_FAILED, EXIT_OK, FIRST_LAKE_YEAR, Market
 from quant.lake.guards import SizeStatus, assess_size
-from quant.lake.nse.backfill import SessionsFor, latest_session, rebuild_years, sessions_in_year, update_years
+from quant.lake.nse.backfill import (
+    SessionsFor,
+    latest_session,
+    rebuild_instrument_table,
+    rebuild_years,
+    run_id_for,
+    sessions_in_year,
+    update_years,
+)
 from quant.lake.nse.download import NseDownloader, make_http_client
 from quant.lake.nse.linkcheck import link_check
 from quant.lake.nse.probe import PROBE_DEFAULT_DAYS, Fetch, probe
@@ -116,6 +125,7 @@ def _parser() -> argparse.ArgumentParser:
     backfill.add_argument("--from-year", dest="first_year", required=True, type=int, metavar="YYYY")
     backfill.add_argument("--to-year", dest="last_year", required=True, type=int, metavar="YYYY")
     commands.add_parser("nse-update", help="rebuild the year of the latest NSE session (needs the write key)")
+    commands.add_parser("nse-instruments", help="rebuild the NSE instrument table from clean prices (write key)")
     linker = commands.add_parser(
         "nse-link", help="link a range of NSE days into instruments and report (writes nothing)"
     )
@@ -150,15 +160,19 @@ def main(
     args = parser.parse_args(argv)
     app = get_settings()
     configure_logging(app.log_level, json=app.log_json)
-    if args.command in ("nse-backfill", "nse-update"):
-        years = _years(parser, args, latest_session())
+    if args.command in ("nse-backfill", "nse-update", "nse-instruments"):
+        years = [] if args.command == "nse-instruments" else _years(parser, args, latest_session())
         try:
             lake = lake_factory()  # settings first: a missing key stops here, before any download
         except AppError as err:
             get_logger().error(LogEvent.NSE_CLEAN_STOPPED, msg=err.detail, **{LogField.CODE: err.code.value})
             return EXIT_FAILED
+        now = datetime.now(UTC)
+        run_id = run_id_for(now)
         with fetch_factory() as fetch:
-            return rebuild_years(years, lake, fetch, now=datetime.now(UTC), sessions_for=sessions_for)
+            prices = rebuild_years(years, lake, fetch, now=now, sessions_for=sessions_for, run_id=run_id)
+            table = rebuild_instrument_table(lake, fetch, now=now, run_id=run_id)
+        return max(prices, table)
     if args.command == "nse-link":
         if args.first > args.last:
             parser.error("--from must not be after --to")

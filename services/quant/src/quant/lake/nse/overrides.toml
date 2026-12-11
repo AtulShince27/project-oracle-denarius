@@ -1,0 +1,17 @@
+# The owner's decisions on NSE instrument links (rule 1: decided by the owner, never guessed).
+#
+# The linker keeps listings apart whenever its rules cannot prove they are one company,
+# and lists them for review (`lake nse-link`, or clean/instruments/market=IN/reviews.parquet).
+# To say "these are one company", add a [[link]] with a reason:
+#
+#   [[link]]
+#   reason = "Same closed-end fund units; traded too thinly to prove it by the rules"
+#   listings = [
+#     { symbol = "FTCPOF5YDV", first = "2010-01-04" },
+#     { symbol = "FTCPOF5YDV", first = "2010-05-11" },
+#   ]
+#
+# A listing is named by its ticker and first trading day; add isin = "..." or
+# series = "..." when that alone matches more than one. An entry that matches no
+# listing, or more than one, stops the rebuild with LAKE_OVERRIDE_INVALID.
+# Keeping listings apart needs no entry: the rules already do that.
