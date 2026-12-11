@@ -173,8 +173,8 @@ def test_every_overlap_inside_an_instrument_is_reported_not_just_neighbours() ->
         listing("Z", "INE000Z01011", 3, 3),
     ]
     details = [r.detail for r in link(members, S, ()).reviews]
-    assert any("X and Y" in d for d in details)
-    assert any("X and Z" in d for d in details)
+    assert any("X (INE000Z01011) and Y" in d for d in details)
+    assert any("X (INE000Z01011) and Z" in d for d in details)
 
 
 def test_symbol_changes_outside_the_sessions_are_counted_not_reviewed() -> None:
@@ -380,3 +380,30 @@ def test_a_listing_dated_outside_the_calendar_given_is_never_joined_on_a_guess()
     stray = date(2010, 1, 9)  # a Saturday: not in S
     result = link([Listing("ODD", None, S[0], stray), listing("ODD", "INE000Z01011", 3, 5)], S, ())
     assert len(result.instruments) == 2
+
+
+def test_one_isin_trading_in_two_series_on_the_same_day_is_not_an_overlap() -> None:
+    result = link(
+        [listing("HDFC", "INE000Z01011", 0, 5), Listing("HDFC", "INE000Z01011", S[2], S[2], series="BL")],
+        S,
+        (),
+    )
+    assert len(result.instruments) == 1
+    assert result.reviews == []
+
+
+def test_different_isins_trading_on_the_same_day_inside_one_instrument_are_still_flagged() -> None:
+    result = link([listing("KVB", "IN9000Z01011", 0, 3), listing("KVB", "INE000Z01011", 2, 5)], S, ())
+    assert ReviewKind.SYMBOL_OVERLAPS in {r.kind for r in result.reviews}
+
+
+def test_a_listed_change_counts_candidates_by_company_not_by_listing() -> None:
+    # NEWNAME has a no-ISIN listing from the change day and an ISIN listing soon after; rule A
+    # already makes them one company, so the change has exactly one candidate on each side.
+    result = link(
+        [listing("OLDNAME", None, 0, 2), listing("NEWNAME", None, 3, 3), listing("NEWNAME", "INE000Z01011", 4, 5)],
+        S,
+        (Rename("OLDNAME", "NEWNAME", S[3]),),
+    )
+    assert len(result.instruments) == 1
+    assert result.reviews == []

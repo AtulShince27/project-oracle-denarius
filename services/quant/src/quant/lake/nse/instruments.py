@@ -152,10 +152,13 @@ class _Linker:
             starts = range(HANDOVER_TOLERANCE_SESSIONS + 1)
             old = [i for i in by_symbol.get(rename.old, []) if self._sessions(self.listings[i].last, start) in stops]
             new = [i for i in by_symbol.get(rename.new, []) if self._sessions(start, self.listings[i].first) in starts]
-            if len(old) == 1 and len(new) == 1:
+            # Count candidates by company: listings already joined (shared ISIN, rule A) are one.
+            old_groups = {self.groups.find(i) for i in old}
+            new_groups = {self.groups.find(i) for i in new}
+            if old_groups & new_groups:
+                continue  # already one instrument
+            if len(old_groups) == 1 and len(new_groups) == 1:
                 self.groups.join(old[0], new[0])
-            elif any(self.groups.find(o) == self.groups.find(n) for o in old for n in new):
-                continue  # already one instrument through a shared ISIN
             else:
                 found = f"{self._span(rename.old, by_symbol, 'last')}; {self._span(rename.new, by_symbol, 'first')}"
                 self.review(
@@ -187,18 +190,22 @@ def _instrument_id(members: Sequence[Listing]) -> str:
 
 
 def _overlaps(instrument_id: str, members: Sequence[Listing]) -> list[Review]:
-    """Every member that starts before the longest-running earlier member has ended."""
+    """Members trading on the same day under different tickers or ISINs: a contradiction worth a look.
+
+    The same ticker and ISIN in two series at once (a share also in a block-deal series) is one
+    security in two venues, not a conflict.
+    """
     reviews: list[Review] = []
-    widest = members[0]
-    for later in members[1:]:
-        if later.first <= widest.last:
+    for earlier, later in itertools.combinations(members, 2):
+        same_security = earlier.symbol == later.symbol and earlier.isin is not None and earlier.isin == later.isin
+        if later.first <= earlier.last and not same_security:
             reviews.append(
                 Review(
                     ReviewKind.OVERLAPPING_LISTINGS,
-                    f"{instrument_id}: {widest.symbol} and {later.symbol} both traded on {later.first}",
+                    f"{instrument_id}: {earlier.symbol} ({_isin(earlier)}) and {later.symbol} ({_isin(later)}) "
+                    f"both traded on {later.first}",
                 )
             )
-        widest = later if later.last > widest.last else widest
     return reviews
 
 
