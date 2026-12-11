@@ -21,7 +21,12 @@ from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from datetime import date
 
-from quant.lake.nse.constants import INSTRUMENT_ID_FROM_ISIN, INSTRUMENT_ID_FROM_SYMBOL
+from quant.lake.nse.constants import (
+    HANDOVER_TOLERANCE_SESSIONS,
+    INSTRUMENT_ID_FROM_ISIN,
+    INSTRUMENT_ID_FROM_SYMBOL,
+    INSTRUMENT_ID_FROM_SYMBOL_SERIES,
+)
 from quant.lake.nse.identity import (
     HistoryRow,
     Instrument,
@@ -51,19 +56,19 @@ class _Groups:
         self._parent[self.find(b)] = self.find(a)
 
 
-def _sort_key(item: Listing) -> tuple[date, str, str]:
-    return (item.first, item.symbol, item.isin or "")
+def _sort_key(item: Listing) -> tuple[date, str, str, str]:
+    return (item.first, item.symbol, item.series or "", item.isin or "")
 
 
 def _isin(item: Listing) -> str:
     return item.isin or "no ISIN"
 
 
-def _by(listings: Sequence[Listing], attr: str) -> dict[str, list[int]]:
+def _by(listings: Sequence[Listing], attr: str, *, shares_only: bool = False) -> dict[str, list[int]]:
     groups: dict[str, list[int]] = defaultdict(list)
     for i, item in enumerate(listings):
         key = getattr(item, attr)
-        if key is not None:
+        if key is not None and not (shares_only and item.series is not None):
             groups[key].append(i)
     return groups
 
@@ -78,6 +83,7 @@ class _Linker:
     def __init__(self, listings: Sequence[Listing], days: Sequence[date]) -> None:
         self.listings = listings
         self.after = dict(itertools.pairwise(days))
+        self.position = {day: i for i, day in enumerate(days)}
         self.groups = _Groups(len(listings))
         self.reviews: list[Review] = []
 
@@ -90,8 +96,11 @@ class _Linker:
                 self.groups.join(positions[0], other)
 
     def join_continuations(self, changed_hands: set[tuple[str, date]]) -> None:
-        """Join a symbol's next listing to whichever earlier one ended last, if it starts the next session."""
-        for symbol, positions in _by(self.listings, "symbol").items():
+        """Join a share ticker's next listing to whichever earlier one ended last, if it starts the next session.
+
+        The first ISIN after the no-ISIN years may follow within the handover tolerance instead.
+        """
+        for symbol, positions in _by(self.listings, "symbol", shares_only=True).items():
             latest = positions[0]
             for b in positions[1:]:
                 earlier, later = self.listings[latest], self.listings[b]
@@ -103,7 +112,7 @@ class _Linker:
                     )
                     latest = b if later.last > earlier.last else latest
                     continue
-                if self.after.get(earlier.last) != later.first:
+                if not self._continues(earlier, later):
                     self.review(
                         ReviewKind.SYMBOL_REUSED_AFTER_GAP,
                         f"{symbol}: {_isin(earlier)} until {earlier.last}, {_isin(later)} from {later.first}; "
@@ -118,13 +127,35 @@ class _Linker:
                     self.groups.join(latest, b)
                 latest = b
 
+    def _missed(self, before: date, after: date) -> int:
+        """Sessions strictly between two sessions; a day outside the calendar counts as too far."""
+        if before not in self.position or after not in self.position:
+            return HANDOVER_TOLERANCE_SESSIONS + 1
+        return self.position[after] - self.position[before] - 1
+
+    def _sessions(self, earlier: date, later: date) -> int:
+        """How many sessions `later` is after `earlier` (1 = the next session)."""
+        return self._missed(earlier, later) + 1
+
+    def _continues(self, earlier: Listing, later: Listing) -> bool:
+        missed = self._missed(earlier.last, later.first)
+        first_isin = earlier.isin is None and later.isin is not None
+        return missed == 0 or (first_isin and missed <= HANDOVER_TOLERANCE_SESSIONS)
+
     def join_renames(self, renames: Iterable[tuple[Rename, date]]) -> None:
-        by_symbol = _by(self.listings, "symbol")
+        """Join a listed change when exactly one old and one new share listing fit its window."""
+        by_symbol = _by(self.listings, "symbol", shares_only=True)
         for rename, start in renames:
-            old = [i for i in by_symbol.get(rename.old, []) if self.after.get(self.listings[i].last) == start]
-            new = [i for i in by_symbol.get(rename.new, []) if self.listings[i].first == start]
+            # The old ticker stops 1..tolerance+1 sessions before the change (its last day is
+            # before it); the new one starts 0..tolerance sessions after (from the change day on).
+            stops = range(1, HANDOVER_TOLERANCE_SESSIONS + 2)
+            starts = range(HANDOVER_TOLERANCE_SESSIONS + 1)
+            old = [i for i in by_symbol.get(rename.old, []) if self._sessions(self.listings[i].last, start) in stops]
+            new = [i for i in by_symbol.get(rename.new, []) if self._sessions(start, self.listings[i].first) in starts]
             if len(old) == 1 and len(new) == 1:
                 self.groups.join(old[0], new[0])
+            elif any(self.groups.find(o) == self.groups.find(n) for o in old for n in new):
+                continue  # already one instrument through a shared ISIN
             else:
                 found = f"{self._span(rename.old, by_symbol, 'last')}; {self._span(rename.new, by_symbol, 'first')}"
                 self.review(
@@ -150,6 +181,8 @@ def _instrument_id(members: Sequence[Listing]) -> str:
     if with_isin:
         return INSTRUMENT_ID_FROM_ISIN.format(isin=min(with_isin, key=_sort_key).isin)
     first = min(members, key=_sort_key)
+    if first.series is not None:
+        return INSTRUMENT_ID_FROM_SYMBOL_SERIES.format(symbol=first.symbol, series=first.series, first=first.first)
     return INSTRUMENT_ID_FROM_SYMBOL.format(symbol=first.symbol, first=first.first)
 
 
@@ -200,7 +233,7 @@ def link(listings: Iterable[Listing], sessions: Iterable[date], renames: Iterabl
     for group in linker.members():
         instrument_id = _instrument_id(group)
         reviews.extend(_overlaps(instrument_id, group))
-        history.extend(HistoryRow(instrument_id, m.symbol, m.isin, m.first, m.last) for m in group)
+        history.extend(HistoryRow(instrument_id, m.symbol, m.isin, m.first, m.last, m.series) for m in group)
         instruments.append(Instrument(instrument_id, min(m.first for m in group), max(m.last for m in group)))
     history.sort(key=lambda h: (h.instrument_id, h.valid_from, h.symbol))
     instruments.sort(key=lambda i: i.instrument_id)

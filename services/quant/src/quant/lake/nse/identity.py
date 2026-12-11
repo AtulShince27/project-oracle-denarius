@@ -5,14 +5,19 @@ from datetime import date
 from enum import StrEnum
 
 
-@dataclass(frozen=True, order=True)
+@dataclass(frozen=True)
 class Listing:
-    """One (symbol, ISIN) pair and the first and last session it traded. ISIN is None before NSE published it."""
+    """One security's run on a ticker: symbol, ISIN (None before NSE published it), first and last session.
+
+    `series` is None for shares (EQ, BE, BZ: a move between them is the same listing) and the
+    series code for everything else (bonds, warrants...), which are separate securities.
+    """
 
     symbol: str
     isin: str | None
     first: date
     last: date
+    series: str | None = None
 
 
 @dataclass(frozen=True)
@@ -43,6 +48,7 @@ class HistoryRow:
     isin: str | None
     valid_from: date
     valid_to: date
+    series: str | None = None
 
 
 @dataclass(frozen=True)

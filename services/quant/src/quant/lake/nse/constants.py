@@ -54,6 +54,13 @@ PROBE_DEFAULT_DAYS: Final = (date(2006, 1, 2), date(2015, 3, 9), date(2026, 12, 
 # and first trading day, so every rebuild gives the same id without a registry.
 INSTRUMENT_ID_FROM_ISIN: Final = "IN-{isin}"
 INSTRUMENT_ID_FROM_SYMBOL: Final = "IN-{symbol}-{first:%Y%m%d}"
+INSTRUMENT_ID_FROM_SYMBOL_SERIES: Final = "IN-{symbol}-{series}-{first:%Y%m%d}"  # a non-share security, no ISIN
+
+# Series NSE uses for a company's shares (rolling, trade-for-trade, non-compliant).
+# Only these link by symbol; every other series (bonds N1.., warrants W1.., preference
+# P1.., depository receipts DR...) is a separate security. Census of cm30DEC2011,
+# 2026-12-11: EQ 1469, BE 29, then N1-N6, NC, NL, NO, W1, W2, P1, P2, Q2, MF, DR.
+SHARE_SERIES: Final = frozenset({"EQ", "BE", "BZ"})
 
 # `lake nse-link` logs at most this many review items of each kind one by one; the rest are
 # counted. Per kind, so a common kind can never hide examples of a rarer one.
@@ -64,3 +71,8 @@ REVIEW_LOG_PER_KIND: Final = 10
 # many missed sessions (about a month) the ticker starts a new listing and the linker
 # decides, sending anything doubtful to review.
 NO_ISIN_MAX_GAP_SESSIONS: Final = 20
+
+# Thin trading means a stock can miss the exact day of a handover. Two handovers allow
+# this many missed sessions: the first ISIN after the no-ISIN years (ISIN column added
+# 2011-06-22), and a listed symbol change. ISIN-to-ISIN changes stay strict.
+HANDOVER_TOLERANCE_SESSIONS: Final = NO_ISIN_MAX_GAP_SESSIONS
