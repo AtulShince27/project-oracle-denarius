@@ -33,6 +33,7 @@ def check_read_key(store: Store, run_id: str) -> CheckResult:
         result.problems.append(f"cannot list: {err.code.value}")
         return result
     try:
+        # Expected to be refused: a read-only key must not be able to write.
         store.put_bytes(PROBE_KEY_TEMPLATE.format(run_id=run_id), PROBE_BODY)
     except AppError as err:
         if err.code is not ErrorCode.LAKE_ACCESS_DENIED:
