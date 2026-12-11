@@ -1,0 +1,49 @@
+# Can GitHub's runners download NSE's daily price files? Fetches a few days from
+# NSE's archive and logs each file's size and checksum. Writes nothing and needs
+# no secrets. Runs on pull requests that touch the NSE code (three small
+# downloads), and by hand from the Actions tab once it is on main.
+name: NSE download probe
+
+on:
+  pull_request:
+    paths:
+      - 'services/quant/src/quant/lake/nse/**'
+      - '.github/workflows/nse-probe.yml'
+  workflow_dispatch:
+    inputs:
+      dates:
+        description: 'Trading days to fetch, space-separated YYYY-MM-DD (empty = 2006-01-02, 2015-03-09, 2026-12-10)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    name: Fetch sample NSE files
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: services/quant
+    env:
+      LOG_JSON: 'true'
+      # Passed through env, never expanded inside the script, so input text cannot run as code.
+      DATES: ${{ inputs.dates }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: services/quant/uv.lock
+      - run: uv sync --locked
+      - name: Probe NSE
+        run: |
+          args=()
+          for d in $DATES; do args+=(--date "$d"); done
+          uv run lake nse-probe "${args[@]}"

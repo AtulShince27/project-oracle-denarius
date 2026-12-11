@@ -2,26 +2,29 @@
 
 uv run lake check-connection [--access read|write|both]
 uv run lake size
+uv run lake nse-probe [--date YYYY-MM-DD ...]
 """
 
 import argparse
 import sys
 import uuid
 from collections.abc import Callable, Sequence
+from datetime import date
 from typing import Protocol
 
 from quant.config import get_settings
 from quant.constants.log_events import LogEvent, LogField
 from quant.errors import AppError
 from quant.lake.connection import CheckResult, Store, check_read_key, check_write_key
+from quant.lake.constants import EXIT_FAILED, EXIT_OK
 from quant.lake.guards import SizeStatus, assess_size
+from quant.lake.nse.download import NseDownloader, make_http_client
+from quant.lake.nse.probe import PROBE_DEFAULT_DAYS, Fetch, probe
 from quant.lake.settings import Access, LakeSettings
 from quant.lake.storage import R2Storage, make_client
 from quant.logs import configure_logging, get_logger
 
 BOTH = "both"
-EXIT_OK = 0
-EXIT_FAILED = 1
 
 
 class SizedStore(Store, Protocol):
@@ -29,6 +32,11 @@ class SizedStore(Store, Protocol):
 
 
 StorageFactory = Callable[[LakeSettings, Access], SizedStore]
+FetchFactory = Callable[[], Fetch]
+
+
+def build_fetch() -> Fetch:
+    return NseDownloader(make_http_client()).fetch
 
 
 def build_storage(settings: LakeSettings, access: Access) -> SizedStore:
@@ -86,6 +94,8 @@ def _parser() -> argparse.ArgumentParser:
     check = commands.add_parser("check-connection", help="prove each R2 key has exactly its intended access")
     check.add_argument("--access", choices=[Access.READ.value, Access.WRITE.value, BOTH], default=BOTH)
     commands.add_parser("size", help="measure the bucket against the 7 GB warn and 9 GB stop limits")
+    nse = commands.add_parser("nse-probe", help="check this machine can download NSE's daily files (writes nothing)")
+    nse.add_argument("--date", dest="dates", action="append", type=date.fromisoformat, metavar="YYYY-MM-DD")
     return parser
 
 
@@ -94,10 +104,13 @@ def main(
     *,
     storage_factory: StorageFactory = build_storage,
     settings_factory: Callable[[], LakeSettings] = LakeSettings,
+    fetch_factory: FetchFactory = build_fetch,
 ) -> int:
     args = _parser().parse_args(argv)
     app = get_settings()
     configure_logging(app.log_level, json=app.log_json)
+    if args.command == "nse-probe":
+        return probe(args.dates or PROBE_DEFAULT_DAYS, fetch_factory())
     lake_settings = settings_factory()
     if args.command == "size":
         return size(lake_settings, storage_factory)

@@ -37,13 +37,21 @@ Parquet files in Cloudflare R2, read with DuckDB. Layout, lifetimes and limits f
 | `guards.py` | Freshness (1 missed session warns, 3 block signals) and size (7 GB warns, 9 GB stops) |
 | `runs.py` | One Parquet row per job and dataset under `runs/` |
 | `quality.py` | Checks return failing rows; those rows go to `quarantine/` |
-| `connection.py`, `cli.py` | `lake check-connection` and `lake size` |
+| `connection.py`, `cli.py` | `lake check-connection`, `lake size` and `lake nse-probe` |
+| `nse/urls.py` | Which NSE file holds a day: the old CM bhavcopy up to 2024-07-05, UDiFF from 2024-07-08; its URL and `raw/` key |
+| `nse/download.py` | One request a second, 30 s timeout, 3 retries with doubling waits; 404 → `NSE_FILE_MISSING`, 403 → `NSE_ACCESS_DENIED`, the rest after retries → `NSE_UNAVAILABLE` |
+| `nse/raw.py` | Stores each file once under `raw/nse/bhavcopy/<yyyy>/<mm>/` with its SHA-256; the same bytes again is a no-op, different bytes are refused |
+| `nse/probe.py` | Downloads a few days and logs size and checksum, writing nothing |
 
 From the repo root:
 
 ```bash
 pnpm lake:check   # your read-only key can list and read, and is refused writes
 pnpm lake:size    # bucket size against the 7 GB warn and 9 GB stop limits
+pnpm lake:nse-probe                      # can this machine download NSE's files? (writes nothing)
+pnpm lake:nse-probe -- --date 2024-07-08 # specific trading days
 ```
+
+The "NSE download probe" workflow runs the same check from GitHub's runners on pull requests that touch `nse/`. Test files are made up; real NSE files never go into git (rule 9).
 
 The write key is checked in CI: run the "Lake connection check" workflow from the Actions tab.

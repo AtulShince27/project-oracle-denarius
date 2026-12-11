@@ -1,0 +1,66 @@
+import hashlib
+from datetime import date
+
+import pytest
+
+from quant.constants.errors import ErrorCode
+from quant.errors import AppError
+from quant.lake.cli import EXIT_FAILED, EXIT_OK, main
+from quant.lake.nse.probe import PROBE_DEFAULT_DAYS, probe
+from quant.lake.nse.urls import bhavcopy_file
+
+OLD_DAY = date(2015, 3, 9)
+NEW_DAY = date(2026, 12, 10)
+
+
+def serving(files: dict[str, bytes]) -> "FakeFetch":
+    return FakeFetch(files)
+
+
+class FakeFetch:
+    def __init__(self, files: dict[str, bytes]) -> None:
+        self.files = files
+        self.asked: list[str] = []
+
+    def __call__(self, url: str) -> bytes:
+        self.asked.append(url)
+        if url not in self.files:
+            raise AppError(ErrorCode.NSE_ACCESS_DENIED, f"NSE refused {url}")
+        return self.files[url]
+
+
+def test_probe_fetches_each_day_and_reports_size_and_checksum(capsys: pytest.CaptureFixture[str]) -> None:
+    fetch = serving({bhavcopy_file(OLD_DAY).url: b"old", bhavcopy_file(NEW_DAY).url: b"new!"})
+    assert probe([OLD_DAY, NEW_DAY], fetch) == EXIT_OK
+    out = capsys.readouterr().out
+    assert out.count("lake.nse.probe.succeeded") == 2
+    assert hashlib.sha256(b"new!").hexdigest() in out
+
+
+def test_probe_fails_and_names_the_code_when_nse_refuses(capsys: pytest.CaptureFixture[str]) -> None:
+    fetch = serving({bhavcopy_file(OLD_DAY).url: b"old"})
+    assert probe([OLD_DAY, NEW_DAY], fetch) == EXIT_FAILED
+    out = capsys.readouterr().out
+    assert "lake.nse.probe.failed" in out
+    assert "NSE_ACCESS_DENIED" in out
+    assert fetch.asked == [bhavcopy_file(OLD_DAY).url, bhavcopy_file(NEW_DAY).url]
+
+
+def test_default_days_cover_the_first_year_the_old_format_and_the_new_format() -> None:
+    years = {d.year for d in PROBE_DEFAULT_DAYS}
+    assert 2006 in years
+    assert any(d < date(2024, 7, 8) for d in PROBE_DEFAULT_DAYS if d.year > 2006)
+    assert any(d >= date(2024, 7, 8) for d in PROBE_DEFAULT_DAYS)
+
+
+def test_cli_probe_uses_the_dates_given_and_writes_nothing() -> None:
+    fetch = serving({bhavcopy_file(OLD_DAY).url: b"old"})
+    code = main(["nse-probe", "--date", "2015-03-09"], fetch_factory=lambda: fetch)
+    assert code == EXIT_OK
+    assert fetch.asked == [bhavcopy_file(OLD_DAY).url]
+
+
+def test_cli_probe_without_dates_uses_the_defaults() -> None:
+    fetch = serving({bhavcopy_file(d).url: b"x" for d in PROBE_DEFAULT_DAYS})
+    assert main(["nse-probe"], fetch_factory=lambda: fetch) == EXIT_OK
+    assert len(fetch.asked) == len(PROBE_DEFAULT_DAYS)

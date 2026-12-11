@@ -1,0 +1,37 @@
+"""NSE archive locations, file names and download manners.
+
+Sources (checked 2026-12-11):
+- Old CM bhavcopy, last published 2024-07-05; replaced by UDiFF from 2024-07-08
+  (NSE circular 62424, 2024-06-12; https://www.nseindia.com/all-reports).
+- Both live on the plain file host nsearchives.nseindia.com.
+"""
+
+from datetime import date
+from typing import Final
+
+from quant.lake.constants import Prefix
+
+ARCHIVE_HOST: Final = "https://nsearchives.nseindia.com"
+UDIFF_START: Final = date(2024, 7, 8)
+
+CM_URL_TEMPLATE: Final = ARCHIVE_HOST + "/content/historical/EQUITIES/{yyyy}/{mon}/{name}"
+CM_NAME_TEMPLATE: Final = "cm{dd}{mon}{yyyy}bhav.csv.zip"
+UDIFF_URL_TEMPLATE: Final = ARCHIVE_HOST + "/content/cm/{name}"
+UDIFF_NAME_TEMPLATE: Final = "BhavCopy_NSE_CM_0_0_0_{yyyymmdd}_F_0000.csv.zip"
+
+# Spelled out, not taken from %b, so the machine's locale can never change a URL.
+MONTH_ABBREVIATIONS: Final = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
+
+RAW_KEY_TEMPLATE: Final = Prefix.RAW + "nse/bhavcopy/{yyyy}/{mm}/{name}"
+
+# Download manners: one request a second, bounded waits, a few retries with
+# doubling back-off. Identify the client honestly.
+USER_AGENT: Final = "oracle-denarius/0.1 (private family research; daily EOD files only)"
+REQUEST_INTERVAL_S: Final = 1.0
+TIMEOUT_S: Final = 30.0
+MAX_RETRIES: Final = 3
+BACKOFF_BASE_S: Final = 2.0
+
+# Days the probe fetches when none are given: the first trading day of the
+# lake, a day in the old format's middle years, and a recent UDiFF day.
+PROBE_DEFAULT_DAYS: Final = (date(2006, 1, 2), date(2015, 3, 9), date(2026, 12, 10))

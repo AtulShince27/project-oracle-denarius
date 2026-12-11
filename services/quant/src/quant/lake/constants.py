@@ -67,3 +67,7 @@ R2_ENDPOINT_TEMPLATE: Final = "https://{account_id}.r2.cloudflarestorage.com"
 R2_REGION: Final = "auto"
 PROBE_KEY_TEMPLATE: Final = Prefix.TMP + "connection-check/{run_id}.txt"
 PROBE_BODY: Final = b"oracle-denarius connection check"
+
+# Process exit codes for the `lake` command.
+EXIT_OK: Final = 0
+EXIT_FAILED: Final = 1

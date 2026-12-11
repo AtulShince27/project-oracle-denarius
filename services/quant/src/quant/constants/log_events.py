@@ -20,6 +20,12 @@ class LogEvent(StrEnum):
     LAKE_CHECK_FAILED = "lake.connection.check_failed"
     LAKE_SIZE_MEASURED = "lake.size.measured"
     LAKE_SIZE_FAILED = "lake.size.failed"
+    NSE_DOWNLOAD_SUCCEEDED = "lake.nse.download.succeeded"
+    NSE_DOWNLOAD_RETRYING = "lake.nse.download.retrying"
+    NSE_RAW_STORED = "lake.nse.raw.stored"
+    NSE_RAW_EXISTED = "lake.nse.raw.existed"
+    NSE_PROBE_SUCCEEDED = "lake.nse.probe.succeeded"
+    NSE_PROBE_FAILED = "lake.nse.probe.failed"
 
 
 class LogField(StrEnum):
@@ -38,6 +44,10 @@ class LogField(StrEnum):
     ACCESS = "access"
     REASON = "reason"
     MARKET = "market"
+    URL = "url"
+    SHA256 = "sha256"
+    ATTEMPT = "attempt"
+    DAY = "day"
 
 
 class Outcome(StrEnum):
