@@ -107,3 +107,67 @@ def test_an_isin_narrows_an_override_to_one_listing() -> None:
     twins.append(Listing("FUND", None, S[4], S[5]))
     narrowed = ONE_LINK.replace('first = "2010-01-04" }', 'first = "2010-01-04", isin = "INE000Z01011" }')
     assert len(link(twins, S, (), parse_overrides(narrowed)).instruments) == 2
+
+
+@pytest.mark.parametrize(
+    ("entry", "says"),
+    [
+        ('{ symbol = 123, first = "2010-01-04" }', "symbol must be text"),
+        ('{ symbol = "A", first = 20100104 }', "first must be YYYY-MM-DD"),
+        ('{ symbol = "A", first = "2010-01-04", isin = 5 }', "isin must be text"),
+        ('{ symbol = "A", first = "2010-01-04", series = ["EQ"] }', "series must be text"),
+    ],
+)
+def test_wrong_types_are_refused_by_name(entry: str, says: str) -> None:
+    text = f'[[link]]\nreason = "x"\nlistings = [{entry}, {{ symbol = "B", first = "2010-01-04" }}]'
+    with pytest.raises(AppError) as info:
+        parse_overrides(text)
+    assert says in info.value.detail
+
+
+def test_a_toml_date_is_accepted_for_first() -> None:
+    listings = '[{ symbol = "A", first = 2010-01-04 }, { symbol = "B", first = 2010-01-04 }]'
+    text = f'[[link]]\nreason = "x"\nlistings = {listings}'
+    assert parse_overrides(text)[0].listings[0].first == date(2010, 1, 4)
+
+
+def test_extra_or_missing_keys_are_named() -> None:
+    with pytest.raises(AppError) as info:
+        parse_overrides('[[link]]\nreason = "x"\nlistings = []\nnote = "y"')
+    assert "unexpected note" in info.value.detail
+
+
+def test_a_single_link_table_is_told_to_use_the_array_form() -> None:
+    with pytest.raises(AppError) as info:
+        parse_overrides('[link]\nreason = "x"\nlistings = []')
+    assert "use [[link]]" in info.value.detail
+
+
+def test_an_unreadable_overrides_file_is_an_override_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    from quant.lake.nse import overrides
+
+    monkeypatch.setattr(overrides, "OVERRIDES_FILE", "missing.toml")
+    with pytest.raises(AppError) as info:
+        overrides.load_overrides()
+    assert info.value.code is ErrorCode.LAKE_OVERRIDE_INVALID
+    assert "cannot read" in info.value.detail
+
+
+def test_a_link_that_names_no_listing_says_which_link_and_why() -> None:
+    from quant.lake.nse.identity import Listing
+    from quant.lake.nse.overrides import resolve
+
+    ref = parse_overrides(
+        '[[link]]\nreason = "Same fund"\n'
+        'listings = [{ symbol = "A", first = "2010-01-04" }, { symbol = "B", first = "2010-01-04" }]'
+    )[0].listings[0]
+    with pytest.raises(AppError) as info:
+        resolve(ref, [Listing("A", None, date(2010, 1, 5), date(2010, 2, 1))], where='link 1 ("Same fund")')
+    assert 'link 1 ("Same fund")' in info.value.detail
+    assert "A first traded 2010-01-05" in info.value.detail
+
+
+def test_a_link_that_is_not_a_table_is_refused() -> None:
+    with pytest.raises(AppError) as info:
+        parse_overrides("link = [1]")
+    assert "link 1: needs a reason and listings" in info.value.detail

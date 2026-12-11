@@ -26,6 +26,7 @@ class ErrorCode(StrEnum):
     NSE_BAD_RESPONSE = "NSE_BAD_RESPONSE"
     NSE_FORMAT_UNKNOWN = "NSE_FORMAT_UNKNOWN"
     LAKE_OVERRIDE_INVALID = "LAKE_OVERRIDE_INVALID"
+    NSE_NO_CLEAN_YEARS = "NSE_NO_CLEAN_YEARS"
 
 
 @dataclass(frozen=True)
@@ -105,5 +106,10 @@ ERROR_CATALOGUE: dict[ErrorCode, ErrorSpec] = {
         HTTPStatus.UNPROCESSABLE_ENTITY,
         "Instrument override not usable",
         "An entry in nse/overrides.toml is malformed or does not name exactly one listing. Fix it and rebuild.",
+    ),
+    ErrorCode.NSE_NO_CLEAN_YEARS: ErrorSpec(
+        HTTPStatus.CONFLICT,
+        "No clean NSE prices yet",
+        "The lake has no clean NSE price years to build instruments from. Run lake nse-backfill first.",
     ),
 }

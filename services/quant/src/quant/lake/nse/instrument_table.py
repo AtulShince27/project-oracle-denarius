@@ -1,11 +1,11 @@
 """Rebuild clean/instruments/market=IN/ from every clean price year: one stable id per company.
 
-Reads the identity columns of each clean year, NSE's symbol-change list (downloaded and kept
-in raw/ with the day's date; if NSE is unreachable, the latest stored copy is used) and the
-owner's overrides, links them (nse/instruments.py) and writes three tables:
+Reads the identity columns of each clean year, NSE's symbol-change list (nse/symbol_changes.py)
+and the owner's overrides, links them (nse/instruments.py) and writes three tables:
 history (ticker, series and ISIN per company over time), instruments (first and last day)
 and reviews (what the rules would not decide). Snapshots, the size guard and the run log
-follow the same rules as the price files. An override that names no listing stops the build.
+follow the same rules as the price files. Every failure raises with its catalogue code; the
+caller (nse/backfill.py) logs it once and records the failed run.
 """
 
 import io
@@ -29,14 +29,11 @@ from quant.lake.nse.constants import (
     INSTRUMENTS_DATASET,
     INSTRUMENTS_JOB,
     INSTRUMENTS_KEY_TEMPLATE,
-    SYMBOL_CHANGES_RAW_TEMPLATE,
-    SYMBOL_CHANGES_URL,
 )
-from quant.lake.nse.identity import Rename
 from quant.lake.nse.instruments import LinkResult, link
 from quant.lake.nse.listings import IDENTITY_COLUMNS, listings_from_prices
 from quant.lake.nse.overrides import LinkOverride
-from quant.lake.nse.renames import parse_symbol_changes
+from quant.lake.nse.symbol_changes import load_symbol_changes
 from quant.lake.runs import RunRecord, record_run
 from quant.lake.snapshots import snapshot
 from quant.lake.storage import R2Storage
@@ -46,7 +43,6 @@ Fetch = Callable[[str], bytes]
 HISTORY_KEY = INSTRUMENTS_KEY_TEMPLATE.format(table="history")
 INSTRUMENTS_KEY = INSTRUMENTS_KEY_TEMPLATE.format(table="instruments")
 REVIEWS_KEY = INSTRUMENTS_KEY_TEMPLATE.format(table="reviews")
-SYMBOL_CHANGES_RAW_PREFIX = SYMBOL_CHANGES_RAW_TEMPLATE.format(day="").rsplit("/", 1)[0] + "/"
 
 
 _HISTORY_FIELDS: list["pa.Field[Any]"] = [
@@ -80,32 +76,6 @@ def _clean_years(store: R2Storage) -> list[pa.Table]:
     return [pq.read_table(io.BytesIO(store.get_bytes(key)), columns=IDENTITY_COLUMNS) for key in keys]
 
 
-def _symbol_changes(store: R2Storage, fetch: Fetch, now: datetime) -> list[Rename]:
-    """Today's list from NSE, kept in raw/; if NSE is unreachable, the latest stored copy."""
-    try:
-        data = fetch(SYMBOL_CHANGES_URL)
-        renames = parse_symbol_changes(data)
-        key = SYMBOL_CHANGES_RAW_TEMPLATE.format(day=f"{now:%Y-%m-%d}")
-        try:
-            store.put_bytes(key, data, overwrite=False)
-        except AppError as err:
-            if err.code is not ErrorCode.LAKE_CONFLICT:
-                raise  # already stored today is fine; anything else is the lake refusing
-        return renames
-    except AppError as err:
-        if err.code.value.startswith("LAKE_"):
-            raise
-        stored = sorted(key for key, _ in store.list_objects(SYMBOL_CHANGES_RAW_PREFIX))
-        if not stored:
-            raise
-        get_logger().warning(
-            LogEvent.NSE_INSTRUMENTS_STORED_CHANGES,
-            msg=f"NSE's symbol-change list unavailable ({err.code.value}); using {stored[-1]}",
-            **{LogField.KEY: stored[-1], LogField.CODE: err.code.value},
-        )
-        return parse_symbol_changes(store.get_bytes(stored[-1]))
-
-
 def _parquet(rows: Sequence[object], schema: pa.Schema) -> bytes:
     buffer = io.BytesIO()
     records = [asdict(row) for row in rows]  # type: ignore[call-overload]  # rows are dataclass instances
@@ -114,19 +84,25 @@ def _parquet(rows: Sequence[object], schema: pa.Schema) -> bytes:
 
 
 def _write(store: R2Storage, result: LinkResult, run_id: str) -> None:
+    """Snapshot all three tables before replacing any, so a restore always has a matching set."""
     tables: dict[str, tuple[Sequence[object], pa.Schema]] = {
         HISTORY_KEY: (result.history, HISTORY_SCHEMA),
         INSTRUMENTS_KEY: (result.instruments, INSTRUMENT_SCHEMA),
         REVIEWS_KEY: (result.reviews, REVIEW_SCHEMA),
     }
-    for key, (rows, schema) in tables.items():
+    for key in tables:
         snapshot(store, key, run_id)
-        store.put_bytes(key, _parquet(rows, schema))
-
-
-def _failed(reason: str) -> TableResult:
-    get_logger().error(LogEvent.NSE_INSTRUMENTS_FAILED, msg=f"Instruments not rebuilt: {reason}")
-    return TableResult(Outcome.FAILED)
+    written: list[str] = []
+    try:
+        for key, (rows, schema) in tables.items():
+            store.put_bytes(key, _parquet(rows, schema))
+            written.append(key)
+    except AppError as err:
+        raise AppError(
+            err.code,
+            f"instruments: run {run_id} stopped part-way after {', '.join(written) or 'nothing'}; "
+            f"the tables may disagree, restore all three from snapshots/{run_id}/. {err.detail}",
+        ) from err
 
 
 def build_instruments(
@@ -138,41 +114,51 @@ def build_instruments(
     overrides: Sequence[LinkOverride],
     measure: Callable[[], int] | None = None,
 ) -> TableResult:
+    """Build and write the three tables; any failure raises with its catalogue code (the caller logs it)."""
     if assess_size((measure or store.total_size)()) is SizeStatus.STOP:
         raise AppError(ErrorCode.LAKE_STORAGE_FULL)
     years = _clean_years(store)
     if not years:
-        return _failed("no clean price years in the lake yet")
-    try:
-        renames = _symbol_changes(store, fetch, now)
-    except AppError as err:
-        if err.code.value.startswith("LAKE_"):
-            raise
-        return _failed(f"no symbol-change list from NSE or raw/ ({err.detail})")
+        raise AppError(ErrorCode.NSE_NO_CLEAN_YEARS)
+    changes = load_symbol_changes(store, fetch, now=now, run_id=run_id)
     listings, seen = listings_from_prices(years)
-    result = link(listings, sessions_between(Market.INDIA, seen[0], seen[-1]), renames, overrides)
+    result = link(listings, sessions_between(Market.INDIA, seen[0], seen[-1]), changes.renames, overrides)
     _write(store, result, run_id)
     kinds = dict(sorted(Counter(review.kind.value for review in result.reviews).items()))
+    get_logger().info(  # before the run-log write, so the outcome is visible even if that write fails
+        LogEvent.NSE_INSTRUMENTS_SUCCEEDED,
+        msg=(
+            f"{len(result.instruments)} instruments from {len(listings)} listings in {len(years)} years; "
+            f"{len(result.reviews)} to review {kinds or ''}, {len(overrides)} owner overrides; "
+            f"symbol changes from {changes.source}"
+        ),
+        **{LogField.ROWS: len(result.instruments), LogField.OUTCOME: Outcome.SUCCEEDED.value},
+    )
+    record_instruments_run(
+        store,
+        run_id=run_id,
+        started=now,
+        outcome=Outcome.SUCCEEDED,
+        counts=(len(listings), len(result.instruments), len(result.reviews)),
+    )
+    return TableResult(Outcome.SUCCEEDED, len(result.instruments), kinds)
+
+
+def record_instruments_run(
+    store: R2Storage, *, run_id: str, started: datetime, outcome: Outcome, counts: tuple[int, int, int] = (0, 0, 0)
+) -> None:
+    rows_in, rows_out, reviews = counts
     record_run(
         store,
         RunRecord(
             run_id=run_id,
             job=INSTRUMENTS_JOB,
             dataset=INSTRUMENTS_DATASET,
-            started_at=now,
+            started_at=started,
             finished_at=datetime.now(UTC),
-            rows_in=len(listings),
-            rows_out=len(result.instruments),
-            checks_failed=len(result.reviews),
-            outcome=Outcome.SUCCEEDED.value,
+            rows_in=rows_in,
+            rows_out=rows_out,
+            checks_failed=reviews,
+            outcome=outcome.value,
         ),
     )
-    get_logger().info(
-        LogEvent.NSE_INSTRUMENTS_SUCCEEDED,
-        msg=(
-            f"{len(result.instruments)} instruments from {len(listings)} listings in {len(years)} years; "
-            f"{len(result.reviews)} to review {kinds or ''}, {len(overrides)} owner overrides"
-        ),
-        **{LogField.ROWS: len(result.instruments)},
-    )
-    return TableResult(Outcome.SUCCEEDED, len(result.instruments), kinds)

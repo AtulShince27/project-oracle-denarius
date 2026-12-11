@@ -95,4 +95,10 @@ INSTRUMENTS_KEY_TEMPLATE: Final = Prefix.CLEAN + "instruments/market=IN/{table}.
 INSTRUMENTS_JOB: Final = "nse_instruments"
 INSTRUMENTS_DATASET: Final = "nse_instruments"
 # NSE's symbol-change list changes over time, so each day's copy is kept, dated, in raw/.
-SYMBOL_CHANGES_RAW_TEMPLATE: Final = Prefix.RAW + "nse/reference/symbolchange/{day}.csv"
+SYMBOL_CHANGES_RAW_TEMPLATE: Final = Prefix.RAW + "nse/reference/symbolchange/{name}.csv"
+SYMBOL_CHANGES_QUARANTINE_TEMPLATE: Final = Prefix.QUARANTINE + "nse_reference/{run_id}/" + SYMBOL_CHANGES_NAME
+# How old a stored copy may be when NSE is unreachable. NSE adds a few renames a month, so a
+# copy older than a month would leave recent renames unlinked; past this the build fails instead.
+# Set 2026-12-12 with the instruments table (PR for task 4b); change it here only.
+SYMBOL_CHANGES_MAX_AGE_DAYS: Final = 30
+ISO_DATE_LENGTH: Final = 10

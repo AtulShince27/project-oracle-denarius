@@ -52,27 +52,58 @@ def test_builds_history_instruments_and_reviews_from_every_clean_year(storage: R
     assert table(storage, REVIEWS_KEY) == []
 
 
-def test_the_symbol_change_list_is_kept_in_raw_and_used_when_nse_is_unreachable(storage: R2Storage) -> None:
+def test_the_stored_list_is_used_when_nse_is_unreachable_and_the_log_says_so(
+    storage: R2Storage, capsys: pytest.CaptureFixture[str]
+) -> None:
     seed(storage)
     build(storage, WithChanges())
-    stored = [key for key, _ in storage.list_objects("raw/nse/reference/symbolchange/")]
-    assert stored == ["raw/nse/reference/symbolchange/2026-12-12.csv"]
+
+    def down(url: str) -> bytes:
+        raise AppError(ErrorCode.NSE_UNAVAILABLE)
+
     later = build_instruments(
-        storage, WithChanges(None), run_id="20261213T010000Z-u", now=datetime(2026, 12, 13, tzinfo=UTC), overrides=[]
+        storage, down, run_id="20261213T010000Z-u", now=datetime(2026, 12, 13, tzinfo=UTC), overrides=[]
     )
     assert later.outcome is Outcome.SUCCEEDED
     assert len(table(storage, INSTRUMENTS_KEY)) == 2  # the rename still linked, from the stored copy
+    assert "from raw/nse/reference/symbolchange/2026-12-12.csv" in capsys.readouterr().out
 
 
-def test_without_any_symbol_change_list_the_build_fails_and_writes_nothing(storage: R2Storage) -> None:
+def test_without_any_symbol_change_list_the_build_stops_and_writes_nothing(storage: R2Storage) -> None:
     seed(storage)
-    assert build(storage, WithChanges(None)).outcome is Outcome.FAILED
+    with pytest.raises(AppError) as info:
+        build(storage, WithChanges(None))
+    assert info.value.code is ErrorCode.NSE_FILE_MISSING
     assert [key for key, _ in storage.list_objects("clean/instruments/")] == []
 
 
 def test_without_clean_prices_there_is_nothing_to_build(storage: R2Storage) -> None:
-    assert build(storage, WithChanges()).outcome is Outcome.FAILED
+    with pytest.raises(AppError) as info:
+        build(storage, WithChanges())
+    assert info.value.code is ErrorCode.NSE_NO_CLEAN_YEARS
     assert [key for key, _ in storage.list_objects("clean/instruments/")] == []
+
+
+def test_a_write_that_stops_part_way_says_where_to_restore_from(storage: R2Storage) -> None:
+    seed(storage)
+    build(storage, WithChanges())
+
+    class FailsOnInstruments(R2Storage):
+        def __init__(self, inner: R2Storage) -> None:
+            self.__dict__.update(inner.__dict__)
+
+        def put_bytes(self, key: str, data: bytes, *, overwrite: bool = True) -> None:
+            if key == INSTRUMENTS_KEY:
+                raise AppError(ErrorCode.LAKE_UNAVAILABLE)
+            R2Storage.put_bytes(self, key, data, overwrite=overwrite)
+
+    with pytest.raises(AppError) as info:
+        build_instruments(FailsOnInstruments(storage), WithChanges(), run_id="20261213T0Z-v", now=NOW, overrides=[])
+    assert info.value.code is ErrorCode.LAKE_UNAVAILABLE
+    assert "stopped part-way" in info.value.detail
+    assert HISTORY_KEY in info.value.detail
+    snaps = {key for key, _ in storage.list_objects("snapshots/20261213T0Z-v/")}
+    assert snaps == {f"snapshots/20261213T0Z-v/{key}" for key in (HISTORY_KEY, INSTRUMENTS_KEY, REVIEWS_KEY)}
 
 
 def test_an_override_that_names_no_listing_stops_the_build(storage: R2Storage) -> None:
@@ -110,6 +141,9 @@ def test_a_lake_that_refuses_to_store_the_change_list_stops_the_build(storage: R
     class NoWrites(Refusing):
         def get_bytes(self, key: str) -> bytes:
             return R2Storage.get_bytes(self, key)
+
+        def list_objects(self, prefix: str):  # type: ignore[no-untyped-def]
+            return R2Storage.list_objects(self, prefix)
 
         def put_bytes(self, key: str, data: bytes, *, overwrite: bool = True) -> None:
             raise AppError(ErrorCode.LAKE_ACCESS_DENIED)

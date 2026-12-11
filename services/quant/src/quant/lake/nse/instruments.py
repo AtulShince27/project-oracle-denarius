@@ -163,7 +163,7 @@ class _Linker:
     def join_overrides(self, overrides: Iterable[LinkOverride]) -> None:
         """The owner's decisions come first; the rules then skip what they have already joined."""
         for override in overrides:
-            positions = [resolve(ref, self.listings) for ref in override.listings]
+            positions = [resolve(ref, self.listings, where=override.where) for ref in override.listings]
             for other in positions[1:]:
                 self.groups.join(positions[0], other)
 
