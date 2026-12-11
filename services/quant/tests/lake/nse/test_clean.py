@@ -174,3 +174,38 @@ def test_quarantine_is_written_before_the_clean_file_is_replaced(storage: R2Stor
         rebuild(QuarantineFails(storage), Fetch({MON: day_zip(MON, bad)}), [MON])
     assert "20261211T120000Z-a" in info.value.detail
     assert [key for key, _ in storage.list_objects("clean/")] == []
+
+
+def _day_with(bad: int, total: int) -> bytes:
+    good = "GOOD{i}TEST,EQ,100,110,95,105,105,100,1000,105000,{{d}},10,,"
+    zero_close = "BAD{i}TEST,EQ,100,110,95,0,105,100,1000,105000,{{d}},10,,"
+    rows = [zero_close.format(i=i) for i in range(bad)] + [good.format(i=i) for i in range(total - bad)]
+    return day_zip(MON, *rows)
+
+
+def test_a_few_quarantined_rows_within_the_limit_do_not_fail_the_year(
+    storage: R2Storage, capsys: pytest.CaptureFixture[str]
+) -> None:
+    result = rebuild(storage, Fetch({MON: _day_with(1, 200)}), [MON])  # 0.5%: at the limit, not over it
+    assert result.outcome is Outcome.SUCCEEDED
+    assert result.quarantined == 1
+    # a zero close also puts the low above the close: one row can fail several checks
+    assert result.failed_by_check == {"close_missing_or_not_positive": 1, "low_high_out_of_order": 1}
+    out = capsys.readouterr().out
+    assert "[warning" in out
+    checks = "close_missing_or_not_positive 1, low_high_out_of_order 1"
+    assert f"1 quarantined (0.50% of 200, limit 0.50%; by check: {checks})" in out
+
+
+def test_quarantined_rows_over_the_limit_fail_the_year(storage: R2Storage) -> None:
+    result = rebuild(storage, Fetch({MON: _day_with(2, 200)}), [MON])  # 1.0%
+    assert result.outcome is Outcome.FAILED
+    assert result.quarantined == 2
+
+
+def test_a_clean_year_logs_at_info(storage: R2Storage, capsys: pytest.CaptureFixture[str]) -> None:
+    rebuild(storage, Fetch({MON: _day_with(0, 3)}), [MON])
+    finished = [line for line in capsys.readouterr().out.splitlines() if "year_finished" in line]
+    assert finished
+    assert "[info" in finished[0]
+    assert "0 quarantined," in finished[0]

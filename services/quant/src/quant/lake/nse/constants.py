@@ -81,6 +81,10 @@ HANDOVER_TOLERANCE_SESSIONS: Final = NO_ISIN_MAX_GAP_SESSIONS
 # review (plan: 25%). Not a failure: splits and bonuses do it until corporate actions
 # arrive in milestone 3.
 BIG_MOVE_FRACTION: Final = 0.25
+# A year fails when more than this fraction of its rows is quarantined. Real NSE files carry
+# a few bad rows most years (2010: 206 of 352,707, 0.06%); below the limit they are still
+# quarantined for 30 days and logged as a warning. Owner's decision, 2026-12-12.
+QUARANTINE_FAIL_FRACTION: Final = 0.005
 
 # Clean prices: one Parquet file per year, rebuilt whole from raw/ (plan: Lake layout).
 CLEAN_PRICES_KEY_TEMPLATE: Final = Prefix.CLEAN + "prices/market=IN/year={year}/part.parquet"
