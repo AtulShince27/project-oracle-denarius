@@ -17,7 +17,9 @@ if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client
 
 DENIED_CODES = frozenset({"AccessDenied", "403", "Forbidden", "InvalidAccessKeyId", "SignatureDoesNotMatch"})
-NOT_FOUND_CODES = frozenset({"NoSuchKey", "NoSuchBucket", "404", "NotFound"})
+NOT_FOUND_CODES = frozenset({"NoSuchKey", "404", "NotFound"})
+# A missing bucket is a settings problem (wrong R2_BUCKET), never "this file is not there yet".
+MISCONFIGURED_CODES = frozenset({"NoSuchBucket"})
 CONFLICT_CODES = frozenset({"PreconditionFailed", "412", "ConditionalRequestConflict"})
 CREATE_ONLY = "*"  # If-None-Match value: write only if the key does not exist yet
 
@@ -34,6 +36,8 @@ def make_client(settings: LakeSettings, access: Access) -> "S3Client":
 
 
 def _code_for(r2_code: str) -> ErrorCode:
+    if r2_code in MISCONFIGURED_CODES:
+        return ErrorCode.LAKE_NOT_CONFIGURED
     if r2_code in DENIED_CODES:
         return ErrorCode.LAKE_ACCESS_DENIED
     if r2_code in NOT_FOUND_CODES:

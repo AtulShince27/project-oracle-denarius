@@ -76,3 +76,15 @@ NO_ISIN_MAX_GAP_SESSIONS: Final = 20
 # this many missed sessions: the first ISIN after the no-ISIN years (ISIN column added
 # 2011-06-22), and a listed symbol change. ISIN-to-ISIN changes stay strict.
 HANDOVER_TOLERANCE_SESSIONS: Final = NO_ISIN_MAX_GAP_SESSIONS
+
+# A day's close more than this fraction away from the previous close is listed for
+# review (plan: 25%). Not a failure: splits and bonuses do it until corporate actions
+# arrive in milestone 3.
+BIG_MOVE_FRACTION: Final = 0.25
+
+# Clean prices: one Parquet file per year, rebuilt whole from raw/ (plan: Lake layout).
+CLEAN_PRICES_KEY_TEMPLATE: Final = Prefix.CLEAN + "prices/market=IN/year={year}/part.parquet"
+CLEAN_QUARANTINE_KEY_TEMPLATE: Final = Prefix.QUARANTINE + "nse_prices/{run_id}/year={year}.parquet"
+CLEAN_JOB: Final = "nse_clean"
+DATASET_TEMPLATE: Final = "nse_prices_{year}"
+INGESTED_AT: Final = "ingested_at"  # every clean row carries source (from the parser) and this

@@ -1,0 +1,43 @@
+# Rebuilds this year's NSE clean prices in the lake: downloads any session's file the lake
+# lacks into raw/, checks every row, writes clean/prices/market=IN/year=<this year>/, and
+# logs the run. Manual for now; milestone 6 adds the weekday schedule. GitHub's runners
+# can fetch NSE's UDiFF files (2024-07-08 onward); older years are backfilled from the Mac.
+name: NSE clean update
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: Rebuild this year's NSE prices
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: Dev Environment
+    defaults:
+      run:
+        working-directory: services/quant
+    env:
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_BUCKET: ${{ secrets.R2_BUCKET }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      # The size check reads with the same key: the job's key can also read.
+      R2_READ_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_READ_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      LOG_JSON: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: services/quant/uv.lock
+      - run: uv sync --locked
+      - run: uv run lake nse-update
+      - run: uv run lake size

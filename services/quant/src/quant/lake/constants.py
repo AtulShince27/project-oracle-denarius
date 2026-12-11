@@ -27,6 +27,7 @@ LIFETIME_DAYS: Final[dict[Prefix, int | None]] = {
     Prefix.RUNS: None,
 }
 SNAPSHOTS_KEPT: Final = 3
+SNAPSHOT_KEY_TEMPLATE: Final = Prefix.SNAPSHOTS + "{run_id}/{key}"
 
 BYTES_PER_GB: Final = 1024**3
 FREE_TIER_BYTES: Final = 10 * BYTES_PER_GB
@@ -46,6 +47,7 @@ class Market(StrEnum):
 # so the BSE calendar (XBOM) serves NSE too.
 CALENDAR_CODE: Final[dict[Market, str]] = {Market.INDIA: "XBOM", Market.US: "XNYS"}
 CALENDAR_START: Final = "2006-01-01"
+FIRST_LAKE_YEAR: Final = date.fromisoformat(CALENDAR_START).year
 # Sessions to look back when no data exists yet; any value above the block
 # threshold marks the market stale.
 NO_DATA_MISSED_SESSIONS: Final = 10_000

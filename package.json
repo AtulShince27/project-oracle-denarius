@@ -42,6 +42,8 @@
     "lake:size": "uv --directory services/quant run lake size",
     "lake:nse-probe": "uv --directory services/quant run lake nse-probe",
     "lake:nse-link": "uv --directory services/quant run lake nse-link",
+    "lake:nse-backfill": "uv --directory services/quant run lake nse-backfill",
+    "lake:nse-update": "uv --directory services/quant run lake nse-update",
     "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm quant:lint && pnpm quant:test",
     "check:fix": "pnpm format && pnpm check",
     "sonar:up": "docker compose --project-directory . -f infra/docker-compose.yml up -d sonarqube",

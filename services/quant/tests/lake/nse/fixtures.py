@@ -6,6 +6,8 @@ Real NSE files never go into git (rule 9). Symbols and ISINs below do not exist.
 import io
 import zipfile
 
+FIXED_ZIP_TIME = (2026, 1, 1, 0, 0, 0)
+
 CM_2006_HEADER = "SYMBOL,SERIES,OPEN,HIGH,LOW,CLOSE,LAST,PREVCLOSE,TOTTRDQTY,TOTTRDVAL,TIMESTAMP,"
 CM_HEADER = "SYMBOL,SERIES,OPEN,HIGH,LOW,CLOSE,LAST,PREVCLOSE,TOTTRDQTY,TOTTRDVAL,TIMESTAMP,TOTALTRADES,ISIN,"
 UDIFF_HEADER = (
@@ -34,5 +36,8 @@ def zipped(*lines: str, member: str = "bhav.csv", compressed: bool = False) -> b
     buffer = io.BytesIO()
     method = zipfile.ZIP_DEFLATED if compressed else zipfile.ZIP_STORED
     with zipfile.ZipFile(buffer, "w", compression=method) as archive:
-        archive.writestr(member, "\n".join(lines) + "\n")
+        # A fixed timestamp inside the zip, so the same lines always give the same bytes.
+        info = zipfile.ZipInfo(member, date_time=FIXED_ZIP_TIME)
+        info.compress_type = method
+        archive.writestr(info, "\n".join(lines) + "\n")
     return buffer.getvalue()

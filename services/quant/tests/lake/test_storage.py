@@ -121,3 +121,9 @@ def test_create_only_refuses_to_overwrite(storage: R2Storage) -> None:
         storage.put_bytes("runs/x", b"2", overwrite=False)
     assert info.value.code is ErrorCode.LAKE_CONFLICT
     assert storage.get_bytes("runs/x") == b"1"
+
+
+def test_a_missing_bucket_means_the_lake_is_not_configured_not_that_a_file_is_missing() -> None:
+    with pytest.raises(AppError) as info:
+        R2Storage(_ClientErrors("NoSuchBucket"), "b").get_bytes("tmp/a")  # type: ignore[arg-type]
+    assert info.value.code is ErrorCode.LAKE_NOT_CONFIGURED
