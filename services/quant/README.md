@@ -50,8 +50,8 @@ From the repo root:
 pnpm lake:check   # your read-only key can list and read, and is refused writes
 pnpm lake:size    # bucket size against the 7 GB warn and 9 GB stop limits
 pnpm lake:nse-probe                      # can this machine download NSE's files? (writes nothing)
-pnpm lake:nse-probe -- --date 2024-07-08 # specific trading days
-pnpm lake:nse-probe -- --parse           # also read each file and report its row count
+pnpm lake:nse-probe --date 2024-07-08    # specific trading days
+pnpm lake:nse-probe --parse              # also read each file and report its row count
 ```
 
 The "NSE download probe" workflow runs the same check from GitHub's runners on pull requests that touch `nse/`. Test files are made up; real NSE files never go into git (rule 9).
