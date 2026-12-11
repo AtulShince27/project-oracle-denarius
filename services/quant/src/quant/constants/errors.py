@@ -24,6 +24,7 @@ class ErrorCode(StrEnum):
     NSE_ACCESS_DENIED = "NSE_ACCESS_DENIED"
     NSE_UNAVAILABLE = "NSE_UNAVAILABLE"
     NSE_BAD_RESPONSE = "NSE_BAD_RESPONSE"
+    NSE_FORMAT_UNKNOWN = "NSE_FORMAT_UNKNOWN"
 
 
 @dataclass(frozen=True)
@@ -93,5 +94,10 @@ ERROR_CATALOGUE: dict[ErrorCode, ErrorSpec] = {
         HTTPStatus.BAD_GATEWAY,
         "NSE sent something unusable",
         "NSE answered, but not with the expected zip file (often a block or error page). Nothing was stored.",
+    ),
+    ErrorCode.NSE_FORMAT_UNKNOWN: ErrorSpec(
+        HTTPStatus.UNPROCESSABLE_ENTITY,
+        "NSE file not understood",
+        "The file does not match a known bhavcopy layout. Check whether NSE changed the format; nothing was loaded.",
     ),
 }

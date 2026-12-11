@@ -9,6 +9,7 @@ from quant.errors import AppError
 from quant.lake.cli import EXIT_FAILED, EXIT_OK, main
 from quant.lake.nse.probe import PROBE_DEFAULT_DAYS, probe
 from quant.lake.nse.urls import bhavcopy_file
+from tests.lake.nse.fixtures import CM_HEADER, CM_ROWS, zipped
 
 OLD_DAY = date(2015, 3, 9)
 NEW_DAY = date(2026, 12, 10)
@@ -65,3 +66,22 @@ def test_cli_probe_without_dates_uses_the_defaults() -> None:
     fetch = serving({bhavcopy_file(d).url: b"x" for d in PROBE_DEFAULT_DAYS})
     assert main(["nse-probe"], fetch_factory=lambda: nullcontext(fetch)) == EXIT_OK
     assert len(fetch.asked) == len(PROBE_DEFAULT_DAYS)
+
+
+def test_probe_with_parse_reads_each_file_and_reports_rows(capsys: pytest.CaptureFixture[str]) -> None:
+    fetch = serving({bhavcopy_file(OLD_DAY).url: zipped(CM_HEADER, *CM_ROWS)})
+    assert probe([OLD_DAY], fetch, parse=True) == EXIT_OK
+    assert "2 rows" in capsys.readouterr().out
+
+
+def test_probe_with_parse_fails_on_a_file_it_cannot_read(capsys: pytest.CaptureFixture[str]) -> None:
+    fetch = serving({bhavcopy_file(OLD_DAY).url: zipped("NOT,A,BHAVCOPY", "1,2,3")})
+    assert probe([OLD_DAY], fetch, parse=True) == EXIT_FAILED
+    assert "NSE_FORMAT_UNKNOWN" in capsys.readouterr().out
+
+
+def test_cli_probe_passes_the_parse_flag_through() -> None:
+    fetch = serving({bhavcopy_file(OLD_DAY).url: zipped("NOT,A,BHAVCOPY", "1,2,3")})
+    assert (
+        main(["nse-probe", "--date", "2015-03-09", "--parse"], fetch_factory=lambda: nullcontext(fetch)) == EXIT_FAILED
+    )
