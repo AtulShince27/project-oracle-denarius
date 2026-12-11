@@ -39,8 +39,8 @@ Parquet files in Cloudflare R2, read with DuckDB. Layout, lifetimes and limits f
 | `quality.py` | Checks return failing rows; those rows go to `quarantine/` |
 | `connection.py`, `cli.py` | `lake check-connection`, `lake size` and `lake nse-probe` |
 | `nse/urls.py` | Which NSE file holds a day: the old CM bhavcopy up to 2024-07-05, UDiFF from 2024-07-08; its URL and `raw/` key |
-| `nse/download.py` | One request a second, 30 s timeout, 3 retries with doubling waits; 404 → `NSE_FILE_MISSING`, 403 → `NSE_ACCESS_DENIED`, the rest after retries → `NSE_UNAVAILABLE` |
-| `nse/raw.py` | Stores each file once under `raw/nse/bhavcopy/<yyyy>/<mm>/` with its SHA-256; the same bytes again is a no-op, different bytes are refused |
+| `nse/download.py` | One request a second, 30 s timeout. 429, 5xx and network errors get 3 retries with doubling waits, then `NSE_UNAVAILABLE` listing every reason. 404 → `NSE_FILE_MISSING`, 403 → `NSE_ACCESS_DENIED`. Any other status, or a body that is not a zip file (a block page), → `NSE_BAD_RESPONSE` at once |
+| `nse/raw.py` | Stores each file once under `raw/nse/bhavcopy/<yyyy>/<mm>/` with its SHA-256; the same bytes again is a no-op, different bytes are refused, and nothing that is not a zip file is ever written |
 | `nse/probe.py` | Downloads a few days and logs size and checksum, writing nothing |
 
 From the repo root:

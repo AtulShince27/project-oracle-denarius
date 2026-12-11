@@ -7,6 +7,7 @@ from typing import Protocol
 from quant.constants.errors import ErrorCode
 from quant.constants.log_events import LogEvent, LogField
 from quant.errors import AppError
+from quant.lake.nse.download import require_zip
 from quant.lake.nse.urls import BhavcopyFile
 from quant.logs import get_logger
 
@@ -34,7 +35,9 @@ def store_raw(store: RawStore, file: BhavcopyFile, data: bytes) -> RawRecord:
 
     Storing the same bytes again is a no-op, so re-running a day changes nothing.
     Different bytes for a stored day raise LAKE_CONFLICT: the original stays.
+    Bytes that are not a zip file raise NSE_BAD_RESPONSE and are never written.
     """
+    require_zip(data, file.url)
     digest = _sha256(data)
     fields = {LogField.KEY: file.raw_key, LogField.SHA256: digest, LogField.BYTES: len(data)}
     try:

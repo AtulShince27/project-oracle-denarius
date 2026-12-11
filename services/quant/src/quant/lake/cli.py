@@ -8,7 +8,8 @@ uv run lake nse-probe [--date YYYY-MM-DD ...]
 import argparse
 import sys
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import AbstractContextManager, contextmanager
 from datetime import date
 from typing import Protocol
 
@@ -32,11 +33,13 @@ class SizedStore(Store, Protocol):
 
 
 StorageFactory = Callable[[LakeSettings, Access], SizedStore]
-FetchFactory = Callable[[], Fetch]
+FetchFactory = Callable[[], AbstractContextManager[Fetch]]
 
 
-def build_fetch() -> Fetch:
-    return NseDownloader(make_http_client()).fetch
+@contextmanager
+def build_fetch() -> Iterator[Fetch]:
+    with make_http_client() as client:
+        yield NseDownloader(client).fetch
 
 
 def build_storage(settings: LakeSettings, access: Access) -> SizedStore:
@@ -110,7 +113,8 @@ def main(
     app = get_settings()
     configure_logging(app.log_level, json=app.log_json)
     if args.command == "nse-probe":
-        return probe(args.dates or PROBE_DEFAULT_DAYS, fetch_factory())
+        with fetch_factory() as fetch:
+            return probe(args.dates or PROBE_DEFAULT_DAYS, fetch)
     lake_settings = settings_factory()
     if args.command == "size":
         return size(lake_settings, storage_factory)

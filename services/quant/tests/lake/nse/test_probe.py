@@ -1,4 +1,5 @@
 import hashlib
+from contextlib import nullcontext
 from datetime import date
 
 import pytest
@@ -55,12 +56,12 @@ def test_default_days_cover_the_first_year_the_old_format_and_the_new_format() -
 
 def test_cli_probe_uses_the_dates_given_and_writes_nothing() -> None:
     fetch = serving({bhavcopy_file(OLD_DAY).url: b"old"})
-    code = main(["nse-probe", "--date", "2015-03-09"], fetch_factory=lambda: fetch)
+    code = main(["nse-probe", "--date", "2015-03-09"], fetch_factory=lambda: nullcontext(fetch))
     assert code == EXIT_OK
     assert fetch.asked == [bhavcopy_file(OLD_DAY).url]
 
 
 def test_cli_probe_without_dates_uses_the_defaults() -> None:
     fetch = serving({bhavcopy_file(d).url: b"x" for d in PROBE_DEFAULT_DAYS})
-    assert main(["nse-probe"], fetch_factory=lambda: fetch) == EXIT_OK
+    assert main(["nse-probe"], fetch_factory=lambda: nullcontext(fetch)) == EXIT_OK
     assert len(fetch.asked) == len(PROBE_DEFAULT_DAYS)

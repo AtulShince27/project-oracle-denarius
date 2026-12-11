@@ -23,6 +23,7 @@ class ErrorCode(StrEnum):
     NSE_FILE_MISSING = "NSE_FILE_MISSING"
     NSE_ACCESS_DENIED = "NSE_ACCESS_DENIED"
     NSE_UNAVAILABLE = "NSE_UNAVAILABLE"
+    NSE_BAD_RESPONSE = "NSE_BAD_RESPONSE"
 
 
 @dataclass(frozen=True)
@@ -87,5 +88,10 @@ ERROR_CATALOGUE: dict[ErrorCode, ErrorSpec] = {
         HTTPStatus.GATEWAY_TIMEOUT,
         "NSE unavailable",
         "NSE's archive did not answer after several tries. Retry later; the job catches up on its own.",
+    ),
+    ErrorCode.NSE_BAD_RESPONSE: ErrorSpec(
+        HTTPStatus.BAD_GATEWAY,
+        "NSE sent something unusable",
+        "NSE answered, but not with the expected zip file (often a block or error page). Nothing was stored.",
     ),
 }

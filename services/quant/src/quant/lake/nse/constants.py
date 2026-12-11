@@ -32,6 +32,13 @@ TIMEOUT_S: Final = 30.0
 MAX_RETRIES: Final = 3
 BACKOFF_BASE_S: Final = 2.0
 
+# Only these statuses are worth another try; any other non-200 fails at once.
+RETRYABLE_STATUSES: Final = frozenset({429, 500, 502, 503, 504})
+
+# Both formats are .csv.zip files. Anything else (a block page, an empty body)
+# is refused before it can count as a download or reach raw/.
+ZIP_MAGIC: Final = b"PK\x03\x04"
+
 # Days the probe fetches when none are given: the first trading day of the
 # lake, a day in the old format's middle years, and a recent UDiFF day.
 PROBE_DEFAULT_DAYS: Final = (date(2006, 1, 2), date(2015, 3, 9), date(2026, 12, 10))

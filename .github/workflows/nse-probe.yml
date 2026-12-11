@@ -8,6 +8,10 @@ on:
   pull_request:
     paths:
       - 'services/quant/src/quant/lake/nse/**'
+      - 'services/quant/src/quant/lake/cli.py'
+      - 'services/quant/src/quant/lake/constants.py'
+      - 'services/quant/pyproject.toml'
+      - 'services/quant/uv.lock'
       - '.github/workflows/nse-probe.yml'
   workflow_dispatch:
     inputs:
