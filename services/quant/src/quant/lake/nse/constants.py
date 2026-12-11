@@ -42,3 +42,9 @@ ZIP_MAGIC: Final = b"PK\x03\x04"
 # Days the probe fetches when none are given: the first trading day of the
 # lake, a day in the old format's middle years, and a recent UDiFF day.
 PROBE_DEFAULT_DAYS: Final = (date(2006, 1, 2), date(2015, 3, 9), date(2026, 12, 10))
+
+# Instrument ids (rule: our own stable id; ISINs and tickers are dated attributes).
+# Built from the company's earliest ISIN, or, if it never had one, its first symbol
+# and first trading day, so every rebuild gives the same id without a registry.
+INSTRUMENT_ID_FROM_ISIN: Final = "IN-{isin}"
+INSTRUMENT_ID_FROM_SYMBOL: Final = "IN-{symbol}-{first:%Y%m%d}"
