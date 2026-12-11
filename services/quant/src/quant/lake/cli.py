@@ -23,9 +23,16 @@ from quant.lake.calendars import sessions_between
 from quant.lake.connection import CheckResult, Store, check_read_key, check_write_key
 from quant.lake.constants import EXIT_FAILED, EXIT_OK, FIRST_LAKE_YEAR, Market
 from quant.lake.guards import SizeStatus, assess_size
-from quant.lake.nse.backfill import SessionsFor, latest_session, rebuild_years, sessions_in_year, update_years
+from quant.lake.nse.backfill import (
+    SessionsFor,
+    latest_session,
+    rebuild_and_link,
+    sessions_in_year,
+    update_years,
+)
 from quant.lake.nse.download import NseDownloader, make_http_client
 from quant.lake.nse.linkcheck import link_check
+from quant.lake.nse.overrides import load_overrides
 from quant.lake.nse.probe import PROBE_DEFAULT_DAYS, Fetch, probe
 from quant.lake.settings import Access, LakeSettings
 from quant.lake.storage import R2Storage, make_client
@@ -136,6 +143,28 @@ def _years(parser: argparse.ArgumentParser, args: argparse.Namespace, latest: da
     return years
 
 
+def _rebuild(
+    years: list[int],
+    fetch_factory: FetchFactory,
+    lake_factory: Callable[[], R2Storage],
+    sessions_for: SessionsFor,
+) -> int:
+    """nse-backfill and nse-update: overrides and settings first, so a bad one stops before any download."""
+    try:
+        overrides = load_overrides()
+    except AppError as err:
+        get_logger().error(LogEvent.NSE_INSTRUMENTS_FAILED, msg=err.detail, **{LogField.CODE: err.code.value})
+        return EXIT_FAILED
+    try:
+        lake = lake_factory()
+    except AppError as err:
+        get_logger().error(LogEvent.NSE_CLEAN_STOPPED, msg=err.detail, **{LogField.CODE: err.code.value})
+        return EXIT_FAILED
+    with fetch_factory() as fetch:
+        now = datetime.now(UTC)
+        return rebuild_and_link(years, lake, fetch, now=now, sessions_for=sessions_for, overrides=overrides)
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -152,13 +181,7 @@ def main(
     configure_logging(app.log_level, json=app.log_json)
     if args.command in ("nse-backfill", "nse-update"):
         years = _years(parser, args, latest_session())
-        try:
-            lake = lake_factory()  # settings first: a missing key stops here, before any download
-        except AppError as err:
-            get_logger().error(LogEvent.NSE_CLEAN_STOPPED, msg=err.detail, **{LogField.CODE: err.code.value})
-            return EXIT_FAILED
-        with fetch_factory() as fetch:
-            return rebuild_years(years, lake, fetch, now=datetime.now(UTC), sessions_for=sessions_for)
+        return _rebuild(years, fetch_factory, lake_factory, sessions_for)
     if args.command == "nse-link":
         if args.first > args.last:
             parser.error("--from must not be after --to")

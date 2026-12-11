@@ -3,12 +3,15 @@
 `lake nse-backfill --from-year A --to-year B` rebuilds each year in turn; a failed year
 fails the run but the others still rebuild. `lake nse-update` rebuilds the year of the
 latest completed NSE session (in January, the previous year too), which picks up any missing
-days on its own. One command is one run: all its years share a run id. If the lake
-itself refuses (wrong key, full bucket), every year stops at once with one clear error.
+days on its own. Both then rebuild clean/instruments/, so ids always match the prices.
+One command is one run: all its years and the instrument table share a run id. If the lake
+itself refuses (wrong key, full bucket), every year stops at once with one clear error, and
+the instrument table is left as it was.
 """
 
 import uuid
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 
 from quant.constants.errors import ErrorCode
@@ -16,7 +19,9 @@ from quant.constants.log_events import LogEvent, LogField, Outcome
 from quant.errors import AppError
 from quant.lake.calendars import last_completed_session, sessions_between
 from quant.lake.constants import EXIT_FAILED, EXIT_OK, Market
-from quant.lake.nse.clean import Fetch, rebuild_year
+from quant.lake.nse.clean import LAKE_REFUSALS, Fetch, rebuild_year
+from quant.lake.nse.instrument_table import build_instruments, record_instruments_run
+from quant.lake.nse.overrides import LinkOverride
 from quant.lake.storage import R2Storage
 from quant.logs import get_logger
 
@@ -49,32 +54,117 @@ def update_years(latest: date) -> list[int]:
     return [latest.year]
 
 
+@dataclass(frozen=True)
+class PriceRun:
+    exit_code: int
+    stopped: bool  # the lake refused or a write stopped part-way: nothing more this run
+
+
 def rebuild_years(
-    years: Iterable[int], store: R2Storage, fetch: Fetch, *, now: datetime, sessions_for: SessionsFor
+    years: Iterable[int],
+    store: R2Storage,
+    fetch: Fetch,
+    *,
+    now: datetime,
+    sessions_for: SessionsFor,
+    run_id: str | None = None,
 ) -> int:
+    return _rebuild_prices(years, store, fetch, now=now, sessions_for=sessions_for, run_id=run_id).exit_code
+
+
+def _rebuild_prices(
+    years: Iterable[int],
+    store: R2Storage,
+    fetch: Fetch,
+    *,
+    now: datetime,
+    sessions_for: SessionsFor,
+    run_id: str | None,
+) -> PriceRun:
     exit_code = EXIT_OK
-    run_id = run_id_for(now)  # one command is one run: its years' snapshots must never prune each other
+    run_id = run_id or run_id_for(now)  # one command is one run: its years' snapshots never prune each other
     pending = list(years)
     for position, year in enumerate(pending):
         try:
             result = rebuild_year(store, fetch, year, sessions_for(year), run_id=run_id, now=now)
-        except AppError as err:  # the lake refused or a write stopped part-way: nothing more this run
+        except AppError as err:
             _stopped(year, err.code, err.detail, pending[position + 1 :], run_id)
-            return EXIT_FAILED
-        except Exception as err:  # a bug or a library failure: stop with a code, not a traceback
-            _stopped(
-                year, ErrorCode.INTERNAL, f"unexpected {type(err).__name__}: {err}", pending[position + 1 :], run_id
-            )
-            return EXIT_FAILED
+            return PriceRun(EXIT_FAILED, stopped=True)
+        except Exception as err:  # a bug or a library failure: stop with a code and its traceback
+            detail = f"unexpected {type(err).__name__}: {err}"
+            _stopped(year, ErrorCode.INTERNAL, detail, pending[position + 1 :], run_id, error=err)
+            return PriceRun(EXIT_FAILED, stopped=True)
         if result.outcome is not Outcome.SUCCEEDED:
             exit_code = EXIT_FAILED
-    return exit_code
+    return PriceRun(exit_code, stopped=False)
 
 
-def _stopped(year: int, code: ErrorCode, detail: str, skipped: list[int], run_id: str) -> None:
+def rebuild_and_link(
+    years: Iterable[int],
+    store: R2Storage,
+    fetch: Fetch,
+    *,
+    now: datetime,
+    sessions_for: SessionsFor,
+    overrides: Sequence[LinkOverride],
+) -> int:
+    """The backfill and the update: rebuild the years, then the instrument table, in one run."""
+    run_id = run_id_for(now)
+    prices = _rebuild_prices(years, store, fetch, now=now, sessions_for=sessions_for, run_id=run_id)
+    if prices.stopped:
+        get_logger().info(
+            LogEvent.NSE_INSTRUMENTS_SKIPPED, msg=f"Run {run_id}: instruments not rebuilt (prices stopped)"
+        )
+        return prices.exit_code
+    table = rebuild_instrument_table(store, fetch, now=now, overrides=overrides, run_id=run_id)
+    return combine_exit(prices.exit_code, table)
+
+
+def combine_exit(*codes: int) -> int:
+    return EXIT_OK if all(code == EXIT_OK for code in codes) else EXIT_FAILED
+
+
+def rebuild_instrument_table(
+    store: R2Storage, fetch: Fetch, *, now: datetime, overrides: Sequence[LinkOverride], run_id: str | None = None
+) -> int:
+    """Rebuild clean/instruments/ from every clean year; a failure is logged once and run-logged."""
+    run_id = run_id or run_id_for(now)
+    try:
+        build_instruments(store, fetch, run_id=run_id, now=now, overrides=overrides)
+        return EXIT_OK
+    except AppError as err:
+        code, detail, error = err.code, err.detail, None
+    except Exception as err:  # a bug or a library failure: stop with a code and its traceback
+        code, detail, error = ErrorCode.INTERNAL, f"unexpected {type(err).__name__}: {err}", err
+    get_logger().error(
+        LogEvent.NSE_INSTRUMENTS_FAILED,
+        msg=f"Run {run_id}: instruments not rebuilt: {detail}",
+        exc_info=error,
+        **{LogField.CODE: code.value, LogField.OUTCOME: Outcome.FAILED.value},
+    )
+    if code not in LAKE_REFUSALS:
+        _record_failed(store, run_id, now)
+    return EXIT_FAILED
+
+
+def _record_failed(store: R2Storage, run_id: str, now: datetime) -> None:
+    try:
+        record_instruments_run(store, run_id=run_id, started=now, outcome=Outcome.FAILED)
+    except AppError as err:
+        get_logger().warning(
+            LogEvent.NSE_INSTRUMENTS_FAILED,
+            msg=f"Run {run_id}: the failed instruments run could not be written to runs/: {err.detail}",
+            **{LogField.CODE: err.code.value},
+        )
+
+
+def _stopped(
+    year: int, code: ErrorCode, detail: str, skipped: list[int], run_id: str, *, error: Exception | None = None
+) -> None:
     not_attempted = f"; not attempted: {', '.join(map(str, skipped))}" if skipped else ""
     get_logger().error(
         LogEvent.NSE_CLEAN_STOPPED,
         msg=f"Run {run_id} stopped at {year}: {detail}{not_attempted}",
+        exc_info=error,
         **{LogField.CODE: code.value, LogField.OUTCOME: Outcome.FAILED.value},
     )
