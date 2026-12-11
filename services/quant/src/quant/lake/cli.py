@@ -118,10 +118,13 @@ def main(
     settings_factory: Callable[[], LakeSettings] = LakeSettings,
     fetch_factory: FetchFactory = build_fetch,
 ) -> int:
-    args = _parser().parse_args(argv)
+    parser = _parser()
+    args = parser.parse_args(argv)
     app = get_settings()
     configure_logging(app.log_level, json=app.log_json)
     if args.command == "nse-link":
+        if args.first > args.last:
+            parser.error("--from must not be after --to")
         with fetch_factory() as fetch:
             return link_check(sessions_between(Market.INDIA, args.first, args.last), fetch)
     if args.command == "nse-probe":

@@ -36,6 +36,7 @@ BACKOFF_BASE_S: Final = 2.0
 RETRYABLE_STATUSES: Final = frozenset({429, 500, 502, 503, 504})
 
 ZIP_SUFFIX: Final = ".zip"
+HTML_CONTENT_TYPE: Final = "text/html"  # what a block or error page arrives as
 # NSE's list of every ticker change, with the day it took effect (plain CSV, not zipped).
 SYMBOL_CHANGES_NAME: Final = "symbolchange.csv"
 SYMBOL_CHANGES_URL: Final = ARCHIVE_HOST + "/content/equities/" + SYMBOL_CHANGES_NAME
@@ -56,3 +57,9 @@ INSTRUMENT_ID_FROM_SYMBOL: Final = "IN-{symbol}-{first:%Y%m%d}"
 
 # `lake nse-link` logs at most this many review items one by one; the rest are counted.
 REVIEW_LOG_LIMIT: Final = 25
+
+# Without an ISIN nothing proves a ticker back after an absence is the same company.
+# The files list only securities that traded, so short absences are normal; past this
+# many missed sessions (about a month) the ticker starts a new listing and the linker
+# decides, sending anything doubtful to review.
+NO_ISIN_MAX_GAP_SESSIONS: Final = 20

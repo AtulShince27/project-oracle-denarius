@@ -188,3 +188,14 @@ def test_an_empty_plain_csv_is_still_a_bad_response() -> None:
     with pytest.raises(AppError) as info:
         downloader(handler, FakeClock()).fetch("https://nsearchives.nseindia.com/content/equities/symbolchange.csv")
     assert info.value.code is ErrorCode.NSE_BAD_RESPONSE
+
+
+@pytest.mark.parametrize(
+    ("body", "content_type"),
+    [(b"<!DOCTYPE html><p>blocked</p>", "text/plain"), (b"NAME,OLD\n", "text/html; charset=utf-8")],
+)
+def test_a_block_page_for_a_csv_url_is_a_bad_response(body: bytes, content_type: str) -> None:
+    handler, _ = counting(httpx2.Response(200, content=body, headers={"content-type": content_type}))
+    with pytest.raises(AppError) as info:
+        downloader(handler, FakeClock()).fetch("https://nsearchives.nseindia.com/content/equities/symbolchange.csv")
+    assert info.value.code is ErrorCode.NSE_BAD_RESPONSE

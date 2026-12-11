@@ -11,6 +11,7 @@ from quant.constants.log_events import LogEvent, LogField
 from quant.errors import AppError
 from quant.lake.nse.constants import (
     BACKOFF_BASE_S,
+    HTML_CONTENT_TYPE,
     MAX_RETRIES,
     REQUEST_INTERVAL_S,
     RETRYABLE_STATUSES,
@@ -39,6 +40,12 @@ def require_zip(data: bytes, url: str, content_type: str = "unknown type") -> No
         raise _app_error(ErrorCode.NSE_BAD_RESPONSE, f"{len(data)} bytes of {content_type}, not a zip file", url)
 
 
+def require_csv(data: bytes, url: str, content_type: str) -> None:
+    """Refuse an empty body or a web page served in place of a CSV file (a block or error page)."""
+    if not data or content_type.lower().startswith(HTML_CONTENT_TYPE) or data.lstrip().startswith(b"<"):
+        raise _app_error(ErrorCode.NSE_BAD_RESPONSE, f"{len(data)} bytes of {content_type}, not a CSV file", url)
+
+
 def make_http_client() -> httpx2.Client:
     return httpx2.Client(headers={"user-agent": USER_AGENT}, timeout=httpx2.Timeout(TIMEOUT_S), follow_redirects=True)
 
@@ -57,7 +64,7 @@ class NseDownloader:
         self._last_request: float | None = None
 
     def fetch(self, url: str) -> bytes:
-        """Download the zip at `url`.
+        """Download `url`: a zip file if the URL ends in .zip, otherwise a CSV file.
 
         Raises NSE_FILE_MISSING (404), NSE_ACCESS_DENIED (403), NSE_BAD_RESPONSE (anything
         retrying cannot fix) or NSE_UNAVAILABLE (still failing after every retry).
@@ -95,8 +102,8 @@ class NseDownloader:
         content_type = response.headers.get("content-type", "unknown type")
         if url.endswith(ZIP_SUFFIX):
             require_zip(response.content, url, content_type)
-        elif not response.content:
-            raise _app_error(ErrorCode.NSE_BAD_RESPONSE, f"0 bytes of {content_type}", url)
+        else:
+            require_csv(response.content, url, content_type)
 
     def _pace(self) -> None:
         now = self._monotonic()

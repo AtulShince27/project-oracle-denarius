@@ -14,7 +14,8 @@ from quant.constants.log_events import LogEvent, LogField
 from quant.errors import AppError
 from quant.lake.constants import EXIT_FAILED, EXIT_OK
 from quant.lake.nse.constants import REVIEW_LOG_LIMIT, SYMBOL_CHANGES_URL
-from quant.lake.nse.instruments import LinkResult, link, listings_from_prices
+from quant.lake.nse.instruments import LinkResult, link
+from quant.lake.nse.listings import listings_from_prices
 from quant.lake.nse.parse import parse_bhavcopy
 from quant.lake.nse.renames import parse_symbol_changes
 from quant.lake.nse.urls import bhavcopy_file
@@ -40,31 +41,40 @@ def _read_days(days: Iterable[date], fetch: Fetch) -> tuple[list[pa.Table], bool
     return tables, all_read
 
 
-def _report(result: LinkResult, days_read: int, listings: int) -> None:
+def _report(result: LinkResult, days_read: int, days_total: int, listings: int) -> None:
     log = get_logger()
     for review in result.reviews[:REVIEW_LOG_LIMIT]:
         log.warning(LogEvent.NSE_LINK_REVIEW_NEEDED, msg=f"{review.kind}: {review.detail}", kind=review.kind.value)
     hidden = len(result.reviews) - REVIEW_LOG_LIMIT
     more = f" (first {REVIEW_LOG_LIMIT} shown, and {hidden} more)" if hidden > 0 else ""
-    log.info(
-        LogEvent.NSE_LINK_SUCCEEDED,
-        msg=(
-            f"{days_read} days, {listings} listings, {len(result.instruments)} instruments, "
-            f"{len(result.reviews)} to review{more}"
-        ),
-        **{LogField.ROWS: len(result.history)},
+    summary = (
+        f"{days_read} of {days_total} days, {listings} listings, {len(result.instruments)} instruments, "
+        f"{len(result.reviews)} to review{more}, {result.renames_outside} symbol changes outside the range"
     )
+    if days_read == days_total:
+        log.info(LogEvent.NSE_LINK_SUCCEEDED, msg=summary, **{LogField.ROWS: len(result.history)})
+    else:
+        log.warning(LogEvent.NSE_LINK_PARTIAL, msg=f"{summary}; days that failed are left as gaps, never bridged")
 
 
 def link_check(days: list[date], fetch: Fetch) -> int:
+    """Link `days` (every session in the range, from the exchange calendar) and report."""
+    if not days:
+        get_logger().error(LogEvent.NSE_LINK_NO_SESSIONS, msg="No NSE sessions in that range; nothing to link")
+        return EXIT_FAILED
     try:
         renames = parse_symbol_changes(fetch(SYMBOL_CHANGES_URL))
     except AppError as err:
-        get_logger().error(LogEvent.NSE_LINK_DAY_FAILED, msg=err.detail, **{LogField.CODE: err.code.value})
+        get_logger().error(
+            LogEvent.NSE_LINK_RENAMES_FAILED,
+            msg=err.detail,
+            **{LogField.CODE: err.code.value, LogField.URL: SYMBOL_CHANGES_URL},
+        )
         return EXIT_FAILED
     tables, all_read = _read_days(days, fetch)
     if not tables:
+        get_logger().error(LogEvent.NSE_LINK_PARTIAL, msg=f"0 of {len(days)} days could be read; nothing to link")
         return EXIT_FAILED
-    listings, sessions = listings_from_prices(tables)
-    _report(link(listings, sessions, renames), len(tables), len(listings))
+    listings, _ = listings_from_prices(tables)
+    _report(link(listings, days, renames), len(tables), len(days), len(listings))
     return EXIT_OK if all_read else EXIT_FAILED

@@ -88,3 +88,14 @@ def test_sessions_between_past_library_coverage_counts_weekdays() -> None:
         date(2027, 1, d) for d in (4, 5, 6, 7, 8)
     ]
     assert sessions_between(Market.INDIA, date(2027, 1, 10), date(2027, 1, 4)) == []
+
+
+def test_sessions_between_starting_before_the_calendar_starts_from_its_first_session() -> None:
+    assert sessions_between(Market.INDIA, date(2005, 12, 26), date(2006, 1, 3)) == [date(2006, 1, 2), date(2006, 1, 3)]
+
+
+def test_sessions_between_past_library_coverage_warns_holidays_are_unconfirmed(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    sessions_between(Market.INDIA, date(2027, 1, 4), date(2027, 1, 8))
+    assert "calendar.holidays.unconfirmed" in capsys.readouterr().out

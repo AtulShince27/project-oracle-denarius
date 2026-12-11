@@ -94,6 +94,7 @@ def _open_weekdays(market: Market, first: date, last: date) -> list[date]:
 
 def sessions_between(market: Market, first: date, last: date) -> list[date]:
     """Every session from `first` to `last`, both included; past the library's coverage, open weekdays."""
+    first = max(first, _calendar(market).first_session.date())  # the lake starts at CALENDAR_START
     if first > last:
         return []
     covered_end = min(last, _coverage_end(market))
@@ -102,6 +103,12 @@ def sessions_between(market: Market, first: date, last: date) -> list[date]:
         covered = [stamp.date() for stamp in _calendar(market).sessions_in_range(first, covered_end)]
     beyond_start = max(first, _coverage_end(market) + ONE_DAY)
     beyond = _open_weekdays(market, beyond_start, last) if beyond_start <= last else []
+    if beyond:
+        get_logger().warning(
+            LogEvent.CALENDAR_HOLIDAYS_UNCONFIRMED,
+            msg=f"{market} holidays are not recorded from {beyond_start}; counting weekdays only",
+            **{LogField.SOURCE: CALENDAR_CODE[market], LogField.MARKET: market.value},
+        )
     return covered + beyond
 
 

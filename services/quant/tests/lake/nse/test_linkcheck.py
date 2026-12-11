@@ -15,9 +15,9 @@ MON, TUE = date(2015, 3, 9), date(2015, 3, 10)
 CHANGES = b"NAME OF THE COMPANY,OLD SYMBOL,NEW SYMBOL,EFFECTIVE DATE\nAlpha Test,OLDTEST,NEWTEST,10-MAR-2015\n"
 
 
-def day_file(day: date, *symbols: str) -> bytes:
+def day_file(day: date, *symbols: str, isin: str = "") -> bytes:
     stamp = f"{day:%d}-{('JAN', 'FEB', 'MAR')[day.month - 1]}-{day:%Y}"
-    return zipped(CM_HEADER, *(f"{s},EQ,1,1,1,1,1,1,1,1,{stamp},1,," for s in symbols))
+    return zipped(CM_HEADER, *(f"{s},EQ,1,1,1,1,1,1,1,1,{stamp},1,{isin}," for s in symbols))
 
 
 class FakeFetch:
@@ -42,7 +42,7 @@ def test_links_a_range_and_reports_instruments_and_reviews(capsys: pytest.Captur
     assert link_check([MON, TUE], fetch) == EXIT_OK
     out = capsys.readouterr().out
     assert "lake.nse.link.succeeded" in out
-    assert "2 days, 3 listings, 2 instruments, 0 to review" in out
+    assert "2 of 2 days, 3 listings, 2 instruments, 0 to review" in out
 
 
 def test_a_day_that_fails_is_reported_and_the_rest_still_link(capsys: pytest.CaptureFixture[str]) -> None:
@@ -51,7 +51,7 @@ def test_a_day_that_fails_is_reported_and_the_rest_still_link(capsys: pytest.Cap
     out = capsys.readouterr().out
     assert "lake.nse.link.day_failed" in out
     assert "NSE_FILE_MISSING" in out
-    assert "1 days, 1 listings, 1 instruments" in out
+    assert "1 of 2 days, 1 listings, 1 instruments" in out
 
 
 def test_when_no_day_can_be_read_the_run_fails_without_a_summary(capsys: pytest.CaptureFixture[str]) -> None:
@@ -79,3 +79,36 @@ def test_cli_links_the_sessions_between_two_dates() -> None:
     fetch = serving({MON: day_file(MON, "STEADY"), TUE: day_file(TUE, "STEADY")})
     argv = ["nse-link", "--from", "2015-03-09", "--to", "2015-03-10"]
     assert main(argv, fetch_factory=lambda: nullcontext(fetch)) == EXIT_OK
+
+
+def test_an_empty_range_says_so(capsys: pytest.CaptureFixture[str]) -> None:
+    assert link_check([], serving({})) == EXIT_FAILED
+    assert "lake.nse.link.no_sessions" in capsys.readouterr().out
+
+
+def test_a_partial_run_is_not_reported_as_succeeded_and_says_how_many_days(capsys: pytest.CaptureFixture[str]) -> None:
+    fetch = serving({TUE: day_file(TUE, "STEADY")})
+    assert link_check([MON, TUE], fetch) == EXIT_FAILED
+    out = capsys.readouterr().out
+    assert "lake.nse.link.partial" in out
+    assert "lake.nse.link.succeeded" not in out
+    assert "1 of 2 days" in out
+
+
+def test_a_missing_day_stays_a_gap_and_is_never_bridged(capsys: pytest.CaptureFixture[str]) -> None:
+    wed = date(2015, 3, 11)
+    files = {MON: day_file(MON, "GAPPY", isin="INE000Z01011"), wed: day_file(wed, "GAPPY", isin="INE000Z01029")}
+    assert link_check([MON, TUE, wed], serving(files)) == EXIT_FAILED
+    out = capsys.readouterr().out
+    assert "2 instruments" in out
+    assert "symbol_reused_after_gap" in out
+
+
+def test_a_failed_symbol_change_list_has_its_own_event(capsys: pytest.CaptureFixture[str]) -> None:
+    assert link_check([MON], serving({MON: day_file(MON, "STEADY")}, changes=None)) == EXIT_FAILED
+    assert "lake.nse.link.renames_failed" in capsys.readouterr().out
+
+
+def test_cli_refuses_a_range_that_ends_before_it_starts() -> None:
+    with pytest.raises(SystemExit):
+        main(["nse-link", "--from", "2015-03-10", "--to", "2015-03-09"], fetch_factory=lambda: nullcontext(serving({})))

@@ -1,7 +1,11 @@
 import random
-from datetime import date
+from datetime import date, timedelta
 
-from quant.lake.nse.instruments import Listing, Rename, ReviewKind, link, listings_from_prices
+import pytest
+
+from quant.lake.nse.constants import NO_ISIN_MAX_GAP_SESSIONS
+from quant.lake.nse.instruments import Listing, Rename, ReviewKind, link
+from quant.lake.nse.listings import listings_from_prices
 from quant.lake.nse.parse import parse_bhavcopy
 from quant.lake.nse.urls import bhavcopy_file
 from tests.lake.nse.fixtures import CM_2006_HEADER, CM_HEADER, zipped
@@ -137,10 +141,117 @@ def test_a_continuation_follows_the_listing_that_ended_last_not_a_shorter_overla
     by_isin = {h.isin: h.instrument_id for h in result.history}
     assert by_isin["INE000Z01029"] == by_isin["INE000Z01011"] == "IN-INE000Z01011"
     assert by_isin["INE000Z01037"] == "IN-INE000Z01037"
-    assert result.reviews == []
+    assert [r.kind for r in result.reviews] == [ReviewKind.SYMBOL_OVERLAPS]
 
 
 def test_a_change_dated_on_a_non_trading_day_counts_from_the_next_session() -> None:
     saturday = date(2010, 1, 9)  # between S[2] (Wed 6th) and S[3] (Mon 11th)
     rows = history([listing("OLD", None, 0, 2), listing("NEW", None, 3, 5)], (Rename("OLD", "NEW", saturday),))
     assert ids(rows) == {"IN-OLD-20100104"}
+
+
+def test_two_listings_sharing_a_symbol_at_the_same_time_are_kept_apart_and_flagged() -> None:
+    result = link([listing("TWIN", "INE000Z01011", 0, 2), listing("TWIN", "INE000Z01037", 1, 5)], S, ())
+    assert len(result.instruments) == 2
+    assert [r.kind for r in result.reviews] == [ReviewKind.SYMBOL_OVERLAPS]
+
+
+def test_every_overlap_inside_an_instrument_is_reported_not_just_neighbours() -> None:
+    members = [
+        listing("X", "INE000Z01011", 0, 5),
+        listing("Y", "INE000Z01011", 1, 1),
+        listing("Z", "INE000Z01011", 3, 3),
+    ]
+    details = [r.detail for r in link(members, S, ()).reviews]
+    assert any("X and Y" in d for d in details)
+    assert any("X and Z" in d for d in details)
+
+
+def test_symbol_changes_outside_the_sessions_are_counted_not_reviewed() -> None:
+    renames = (Rename("OLD", "NEW", date(2001, 1, 1)), Rename("LATER", "LATEST", date(2030, 1, 1)))
+    result = link([listing("ALPHA", "INE000Z01011", 0, 5)], S, renames)
+    assert result.reviews == []
+    assert result.renames_outside == 2
+
+
+def test_listings_from_no_tables_is_empty() -> None:
+    assert listings_from_prices([]) == ([], [])
+
+
+def no_isin_tables(trading: dict[str, list[date]]) -> list:  # type: ignore[type-arg]
+    by_day: dict[date, list[str]] = {}
+    for symbol, days in trading.items():
+        for d in days:
+            by_day.setdefault(d, []).append(symbol)
+    rows = "{s},EQ,1,1,1,1,1,1,1,1,{d},"
+    return [
+        parse_bhavcopy(
+            bhavcopy_file(d),
+            zipped(CM_2006_HEADER, *(rows.format(s=s, d=f"{d:%d-%b-%Y}".upper()) for s in sorted(symbols))),
+        )
+        for d, symbols in sorted(by_day.items())
+    ]
+
+
+def test_without_isins_a_long_absence_starts_a_new_listing() -> None:
+    sessions = [
+        date(2006, 1, 2) + timedelta(days=i) for i in range(400) if (date(2006, 1, 2) + timedelta(days=i)).weekday() < 5
+    ]
+    gap = NO_ISIN_MAX_GAP_SESSIONS + 1
+    reused = sessions[:5] + sessions[5 + gap : 5 + gap + 5]
+    quiet = sessions[:5] + sessions[5 + gap - 2 : 5 + gap + 3]  # absent exactly the limit: same listing
+    listings, _ = listings_from_prices(no_isin_tables({"REUSED": reused, "QUIET": quiet, "DAILY": sessions[:40]}))
+    spans = sorted((item.symbol, item.first, item.last) for item in listings)
+    assert [s[0] for s in spans] == ["DAILY", "QUIET", "REUSED", "REUSED"]
+    result = link(listings, sessions[:40], ())
+    assert len({h.instrument_id for h in result.history if h.symbol == "REUSED"}) == 2
+    assert ReviewKind.SYMBOL_REUSED_AFTER_GAP in {r.kind for r in result.reviews}
+
+
+def test_a_ticker_taken_by_another_company_on_the_day_of_a_listed_change_is_not_joined() -> None:
+    result = link(
+        [
+            listing("A", "INE000Z01011", 0, 2),  # company X as A
+            listing("B", "INE000Z01011", 3, 5),  # company X renamed to B
+            listing("A", "INE000Z07777", 3, 5),  # company Y takes A the same session
+        ],
+        S,
+        (Rename("A", "B", S[3]),),
+    )
+    by_isin = {h.isin: h.instrument_id for h in result.history}
+    assert by_isin["INE000Z07777"] != by_isin["INE000Z01011"]
+    assert ReviewKind.SYMBOL_REUSED_AT_CHANGE in {r.kind for r in result.reviews}
+
+
+def test_two_companies_swapping_tickers_on_one_day_stay_apart() -> None:
+    result = link(
+        [
+            listing("A", None, 0, 2),
+            listing("B", None, 0, 2),
+            listing("A", None, 3, 5),
+            listing("B", None, 3, 5),
+        ],
+        S,
+        (Rename("A", "B", S[3]), Rename("B", "A", S[3])),
+    )
+    assert len(result.instruments) == 2
+    history = {(h.symbol, h.valid_from): h.instrument_id for h in result.history}
+    assert history[("A", S[0])] == history[("B", S[3])]
+    assert history[("B", S[0])] == history[("A", S[3])]
+
+
+def test_with_no_sessions_nothing_links_and_every_change_is_outside() -> None:
+    result = link([], [], (Rename("A", "B", S[0]),))
+    assert (result.history, result.instruments, result.reviews, result.renames_outside) == ([], [], [], 1)
+
+
+def test_a_price_row_without_a_date_breaks_the_contract_loudly() -> None:
+    import pyarrow as pa
+
+    from quant.constants.errors import ErrorCode
+    from quant.errors import AppError
+
+    broken = pa.table({"date": pa.array([None], pa.date32()), "symbol": ["X"], "isin": [None]})
+    with pytest.raises(AppError) as info:
+        listings_from_prices([broken])
+    assert info.value.code is ErrorCode.NSE_FORMAT_UNKNOWN
