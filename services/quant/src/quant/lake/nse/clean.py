@@ -1,7 +1,8 @@
 """Rebuild one year of NSE prices in clean/: raw files in, checked rows out, one Parquet file per year.
 
 For each session: reuse the raw file if the lake has it, else download and store it; parse it.
-Rows that fail a check go to quarantine/ and fail the run; big moves are only counted for
+Rows that fail a check go to quarantine/; they fail the run only above QUARANTINE_FAIL_FRACTION
+of the year's rows, and are logged per check either way. Big moves are only counted for
 review. The previous clean file is snapshotted before it is replaced, the bucket size is
 checked before anything is written, and every rebuild leaves one row in the run log.
 Rebuilding a year from the same raw files gives the same rows; only ingested_at is restamped.
@@ -26,6 +27,7 @@ from quant.lake.nse.constants import (
     CLEAN_QUARANTINE_KEY_TEMPLATE,
     DATASET_TEMPLATE,
     INGESTED_AT,
+    QUARANTINE_FAIL_FRACTION,
 )
 from quant.lake.nse.parse import parse_bhavcopy
 from quant.lake.nse.raw import store_raw
@@ -57,6 +59,7 @@ class YearResult:
     rows_in: int = 0
     rows_out: int = 0
     quarantined: int = 0
+    failed_by_check: dict[str, int] = field(default_factory=dict)  # only checks that failed a row
     big_moves: int = 0
     days_missing: list[date] = field(default_factory=list)  # NSE has no file for a calendar session
     days_failed: list[date] = field(default_factory=list)  # a file we could not fetch or read
@@ -143,12 +146,21 @@ def _finish(store: R2Storage, result: YearResult, run_id: str, started: datetime
     return result
 
 
+def _quarantine_note(result: YearResult) -> str:
+    if not result.quarantined:
+        return ""
+    checks = ", ".join(f"{name} {count}" for name, count in result.failed_by_check.items())
+    share = result.quarantined / result.rows_in
+    return f" ({share:.2%} of {result.rows_in}, limit {QUARANTINE_FAIL_FRACTION:.2%}; by check: {checks})"
+
+
 def _log_year(result: YearResult) -> None:
-    log = get_logger().info if result.outcome is Outcome.SUCCEEDED else get_logger().warning
+    clean = result.outcome is Outcome.SUCCEEDED and not result.quarantined
+    log = get_logger().info if clean else get_logger().warning
     log(
         LogEvent.NSE_CLEAN_YEAR_FINISHED,
         msg=(
-            f"{result.year}: {result.rows_out} rows kept, {result.quarantined} quarantined, "
+            f"{result.year}: {result.rows_out} rows kept, {result.quarantined} quarantined{_quarantine_note(result)}, "
             f"{result.big_moves} big moves to review, {len(result.days_missing)} days with no NSE file, "
             f"{len(result.days_failed)} days failed: {result.outcome}"
         ),
@@ -182,13 +194,15 @@ def rebuild_year(
         INGESTED_AT, pa.array([now] * checked.passed.num_rows, pa.timestamp("us", "UTC"))
     )
     _write(store, year, run_id, stamped, checked.failed)
-    clean_run = not (missing or failed_days or checked.failed.num_rows)
+    too_many = checked.failed.num_rows > QUARANTINE_FAIL_FRACTION * prices.num_rows
+    clean_run = not (missing or failed_days or too_many)
     result = YearResult(
         year,
         Outcome.SUCCEEDED if clean_run else Outcome.FAILED,
         rows_in=prices.num_rows,
         rows_out=stamped.num_rows,
         quarantined=checked.failed.num_rows,
+        failed_by_check={name: count for name, count in checked.failed_by_check.items() if count},
         big_moves=big_moves(checked.passed).num_rows,
         days_missing=missing,
         days_failed=failed_days,

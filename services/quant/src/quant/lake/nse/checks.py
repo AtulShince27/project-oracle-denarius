@@ -1,8 +1,8 @@
 """Checks on parsed NSE prices before they reach clean/ (plan: "Daily job and data checks").
 
-A failing row is quarantined and fails the run. A move above BIG_MOVE_FRACTION is not a
-failure: splits and bonuses cause them until milestone 3 brings corporate actions, so
-they are only listed for review.
+A failing row is quarantined; the year fails only above QUARANTINE_FAIL_FRACTION (nse/clean.py).
+A move above BIG_MOVE_FRACTION is not a failure: splits and bonuses cause them until
+milestone 3 brings corporate actions, so they are only listed for review.
 """
 
 from collections import Counter
