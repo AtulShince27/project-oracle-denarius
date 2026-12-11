@@ -42,6 +42,10 @@ Parquet files in Cloudflare R2, read with DuckDB. Layout, lifetimes and limits f
 | `nse/download.py` | One request a second, 30 s timeout. 429, 5xx and network errors get 3 retries with doubling waits, then `NSE_UNAVAILABLE` listing every reason. 404 → `NSE_FILE_MISSING`, 403 → `NSE_ACCESS_DENIED`. Any other status, or a body that is not a zip file (a block page), → `NSE_BAD_RESPONSE` at once |
 | `nse/raw.py` | Stores each file once under `raw/nse/bhavcopy/<yyyy>/<mm>/` with its SHA-256; the same bytes again is a no-op, different bytes are refused, and nothing that is not a zip file is ever written |
 | `nse/formats.py`, `nse/parse.py` | Read either format into one table (`date, symbol, series, isin, open, high, low, close, last, prev_close, volume, turnover, trades, source`). The header must match a known layout exactly (CM without ISIN, as in 2006; CM with ISIN; UDiFF); a new NSE layout fails, naming the missing and unexpected columns. Every row must have the header's cell count and a date, symbol and series; numbers must be plain digits. Every series is kept and prices stay unadjusted. Anything unexpected fails with `NSE_FORMAT_UNKNOWN`, naming the line and column |
+| `nse/listings.py` | Daily rows → listings (one security's run on a ticker). Shares (`EQ`, `BE`, `BZ`) key on symbol and ISIN, so a move between those series is one listing; every other series (bonds, warrants, preference shares…) is its own security. Without an ISIN (before 2011-06-22), a ticker absent for more than `NO_ISIN_MAX_GAP_SESSIONS` (20) sessions starts a new listing |
+| `nse/instruments.py`, `nse/identity.py` | One stable id per company. Listings join only on a shared ISIN, the same share ticker continuing on the very next session (the first ISIN after the no-ISIN years may follow within `HANDOVER_TOLERANCE_SESSIONS`; never if the symbol-change list says the ticker changed hands that day), or a symbol-change entry with exactly one old and one new listing inside the same tolerance. Ids: `IN-<earliest ISIN>`, or `IN-<SYMBOL>-<first day>` if it never had one. Gaps, same-day takeovers, shared symbols, changes that do not line up and overlaps go to review, never guessed; changes outside the range are counted |
+| `nse/renames.py` | Reads NSE's `symbolchange.csv` (old symbol, new symbol, effective date), exact layout only |
+| `nse/linkcheck.py` | `lake nse-link`: runs the linker on real files for a range of days and reports instruments and review items, writing nothing |
 | `nse/probe.py` | Downloads a few days and logs size and checksum, writing nothing; `--parse` also reads each file and reports its row count |
 
 From the repo root:
@@ -52,6 +56,7 @@ pnpm lake:size    # bucket size against the 7 GB warn and 9 GB stop limits
 pnpm lake:nse-probe                      # can this machine download NSE's files? (writes nothing)
 pnpm lake:nse-probe --date 2024-07-08    # specific trading days
 pnpm lake:nse-probe --parse              # also read each file and report its row count
+pnpm lake:nse-link --from 2010-01-01 --to 2010-03-31  # link real days into instruments and report
 ```
 
 The "NSE download probe" workflow runs the same check from GitHub's runners on pull requests that touch `nse/`. Test files are made up; real NSE files never go into git (rule 9).

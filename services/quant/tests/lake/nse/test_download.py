@@ -175,3 +175,27 @@ def test_giving_up_lists_the_reason_for_every_attempt() -> None:
     with pytest.raises(AppError) as info:
         downloader(handler, FakeClock()).fetch(URL)
     assert "HTTP 503, HTTP 429, ReadTimeout, HTTP 502" in info.value.detail
+
+
+def test_a_plain_csv_url_does_not_need_to_be_a_zip_file() -> None:
+    handler, _ = counting(httpx2.Response(200, content=b"NAME,OLD,NEW,DATE\n"))
+    csv_url = "https://nsearchives.nseindia.com/content/equities/symbolchange.csv"
+    assert downloader(handler, FakeClock()).fetch(csv_url) == b"NAME,OLD,NEW,DATE\n"
+
+
+def test_an_empty_plain_csv_is_still_a_bad_response() -> None:
+    handler, _ = counting(httpx2.Response(200, content=b""))
+    with pytest.raises(AppError) as info:
+        downloader(handler, FakeClock()).fetch("https://nsearchives.nseindia.com/content/equities/symbolchange.csv")
+    assert info.value.code is ErrorCode.NSE_BAD_RESPONSE
+
+
+@pytest.mark.parametrize(
+    ("body", "content_type"),
+    [(b"<!DOCTYPE html><p>blocked</p>", "text/plain"), (b"NAME,OLD\n", "text/html; charset=utf-8")],
+)
+def test_a_block_page_for_a_csv_url_is_a_bad_response(body: bytes, content_type: str) -> None:
+    handler, _ = counting(httpx2.Response(200, content=body, headers={"content-type": content_type}))
+    with pytest.raises(AppError) as info:
+        downloader(handler, FakeClock()).fetch("https://nsearchives.nseindia.com/content/equities/symbolchange.csv")
+    assert info.value.code is ErrorCode.NSE_BAD_RESPONSE

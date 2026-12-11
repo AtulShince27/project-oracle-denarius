@@ -35,6 +35,12 @@ BACKOFF_BASE_S: Final = 2.0
 # Only these statuses are worth another try; any other non-200 fails at once.
 RETRYABLE_STATUSES: Final = frozenset({429, 500, 502, 503, 504})
 
+ZIP_SUFFIX: Final = ".zip"
+HTML_CONTENT_TYPE: Final = "text/html"  # what a block or error page arrives as
+# NSE's list of every ticker change, with the day it took effect (plain CSV, not zipped).
+SYMBOL_CHANGES_NAME: Final = "symbolchange.csv"
+SYMBOL_CHANGES_URL: Final = ARCHIVE_HOST + "/content/equities/" + SYMBOL_CHANGES_NAME
+
 # Both formats are .csv.zip files. Anything else (a block page, an empty body)
 # is refused before it can count as a download or reach raw/.
 ZIP_MAGIC: Final = b"PK\x03\x04"
@@ -42,3 +48,31 @@ ZIP_MAGIC: Final = b"PK\x03\x04"
 # Days the probe fetches when none are given: the first trading day of the
 # lake, a day in the old format's middle years, and a recent UDiFF day.
 PROBE_DEFAULT_DAYS: Final = (date(2006, 1, 2), date(2015, 3, 9), date(2026, 12, 10))
+
+# Instrument ids (rule: our own stable id; ISINs and tickers are dated attributes).
+# Built from the company's earliest ISIN, or, if it never had one, its first symbol
+# and first trading day, so every rebuild gives the same id without a registry.
+INSTRUMENT_ID_FROM_ISIN: Final = "IN-{isin}"
+INSTRUMENT_ID_FROM_SYMBOL: Final = "IN-{symbol}-{first:%Y%m%d}"
+INSTRUMENT_ID_FROM_SYMBOL_SERIES: Final = "IN-{symbol}-{series}-{first:%Y%m%d}"  # a non-share security, no ISIN
+
+# Series NSE uses for a company's shares (rolling, trade-for-trade, non-compliant).
+# Only these link by symbol; every other series (bonds N1.., warrants W1.., preference
+# P1.., depository receipts DR...) is a separate security. Census of cm30DEC2011,
+# 2026-12-11: EQ 1469, BE 29, then N1-N6, NC, NL, NO, W1, W2, P1, P2, Q2, MF, DR.
+SHARE_SERIES: Final = frozenset({"EQ", "BE", "BZ"})
+
+# `lake nse-link` logs at most this many review items of each kind one by one; the rest are
+# counted. Per kind, so a common kind can never hide examples of a rarer one.
+REVIEW_LOG_PER_KIND: Final = 10
+
+# Without an ISIN nothing proves a ticker back after an absence is the same company.
+# The files list only securities that traded, so short absences are normal; past this
+# many missed sessions (about a month) the ticker starts a new listing and the linker
+# decides, sending anything doubtful to review.
+NO_ISIN_MAX_GAP_SESSIONS: Final = 20
+
+# Thin trading means a stock can miss the exact day of a handover. Two handovers allow
+# this many missed sessions: the first ISIN after the no-ISIN years (ISIN column added
+# 2011-06-22), and a listed symbol change. ISIN-to-ISIN changes stay strict.
+HANDOVER_TOLERANCE_SESSIONS: Final = NO_ISIN_MAX_GAP_SESSIONS

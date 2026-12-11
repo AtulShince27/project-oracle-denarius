@@ -2,7 +2,7 @@ from datetime import UTC, date, datetime
 
 import pytest
 
-from quant.lake.calendars import last_completed_session, missed_sessions
+from quant.lake.calendars import last_completed_session, missed_sessions, sessions_between
 from quant.lake.constants import Market
 
 
@@ -75,3 +75,27 @@ def test_the_last_covered_day_still_uses_the_real_calendar(capsys: pytest.Captur
 
 def test_naive_datetimes_are_treated_as_utc() -> None:
     assert last_completed_session(Market.US, datetime(2026, 12, 4, 21, 1)) == date(2026, 12, 4)
+
+
+def test_sessions_between_lists_trading_days_and_skips_holidays() -> None:
+    assert sessions_between(Market.INDIA, date(2026, 12, 21), date(2026, 12, 27)) == [
+        date(2026, 12, d) for d in (21, 22, 23, 24)
+    ]
+
+
+def test_sessions_between_past_library_coverage_counts_weekdays() -> None:
+    assert sessions_between(Market.INDIA, date(2027, 1, 4), date(2027, 1, 10)) == [
+        date(2027, 1, d) for d in (4, 5, 6, 7, 8)
+    ]
+    assert sessions_between(Market.INDIA, date(2027, 1, 10), date(2027, 1, 4)) == []
+
+
+def test_sessions_between_starting_before_the_calendar_starts_from_its_first_session() -> None:
+    assert sessions_between(Market.INDIA, date(2005, 12, 26), date(2006, 1, 3)) == [date(2006, 1, 2), date(2006, 1, 3)]
+
+
+def test_sessions_between_past_library_coverage_warns_holidays_are_unconfirmed(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    sessions_between(Market.INDIA, date(2027, 1, 4), date(2027, 1, 8))
+    assert "calendar.holidays.unconfirmed" in capsys.readouterr().out
