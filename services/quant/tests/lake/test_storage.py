@@ -100,3 +100,24 @@ def test_client_points_at_the_account_endpoint() -> None:
     )
     client = make_client(settings, Access.WRITE)
     assert client.meta.endpoint_url == "https://acct.r2.cloudflarestorage.com"
+
+
+def test_a_missing_key_is_not_found_and_names_the_r2_code(storage: R2Storage) -> None:
+    with pytest.raises(AppError) as info:
+        storage.get_bytes("raw/missing")
+    assert info.value.code is ErrorCode.LAKE_NOT_FOUND
+    assert "NoSuchKey" in info.value.detail
+
+
+def test_storage_does_not_log_failures_itself(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(AppError):
+        R2Storage(_Refusing(), "b").put_bytes("tmp/a", b"x")  # type: ignore[arg-type]
+    assert "lake.r2.request.failed" not in capsys.readouterr().out
+
+
+def test_create_only_refuses_to_overwrite(storage: R2Storage) -> None:
+    storage.put_bytes("runs/x", b"1", overwrite=False)
+    with pytest.raises(AppError) as info:
+        storage.put_bytes("runs/x", b"2", overwrite=False)
+    assert info.value.code is ErrorCode.LAKE_CONFLICT
+    assert storage.get_bytes("runs/x") == b"1"

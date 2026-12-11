@@ -14,12 +14,12 @@ class LogEvent(StrEnum):
     LAKE_GET_SUCCEEDED = "lake.r2.get.succeeded"
     LAKE_DELETE_SUCCEEDED = "lake.r2.delete.succeeded"
     LAKE_LIST_SUCCEEDED = "lake.r2.list.succeeded"
-    LAKE_REQUEST_FAILED = "lake.r2.request.failed"
     LAKE_RUN_RECORDED = "lake.run.recorded"
     LAKE_ROWS_QUARANTINED = "lake.rows.quarantined"
     LAKE_CHECK_PASSED = "lake.connection.check_passed"
     LAKE_CHECK_FAILED = "lake.connection.check_failed"
     LAKE_SIZE_MEASURED = "lake.size.measured"
+    LAKE_SIZE_FAILED = "lake.size.failed"
 
 
 class LogField(StrEnum):
@@ -36,6 +36,7 @@ class LogField(StrEnum):
     BYTES = "bytes"
     ROWS = "rows"
     ACCESS = "access"
+    REASON = "reason"
     MARKET = "market"
 
 

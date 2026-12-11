@@ -34,7 +34,7 @@ def record_run(storage: R2Storage, run: RunRecord) -> str:
     buffer = io.BytesIO()
     pq.write_table(pa.Table.from_pylist([asdict(run)]), buffer)
     key = run_key(run)
-    storage.put_bytes(key, buffer.getvalue())
+    storage.put_bytes(key, buffer.getvalue(), overwrite=False)  # the run log is append-only
     get_logger().info(
         LogEvent.LAKE_RUN_RECORDED,
         msg=f"Run {run.run_id} recorded for {run.dataset}: {run.outcome}",

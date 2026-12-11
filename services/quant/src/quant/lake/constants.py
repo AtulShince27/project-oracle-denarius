@@ -1,6 +1,6 @@
 """Lake layout, lifetimes, freshness and size limits (engineering standards, rule 9)."""
 
-from datetime import date
+from datetime import date, time
 from enum import StrEnum
 from typing import Final
 
@@ -54,6 +54,14 @@ NO_DATA_MISSED_SESSIONS: Final = 10_000
 # circulars. Source and as-of date per year. 2027: NSE circular not yet
 # published as of 2026-12-11; add the dates when it is.
 INDIA_EXTRA_HOLIDAYS: Final[frozenset[date]] = frozenset()
+EXTRA_HOLIDAYS: Final[dict[Market, frozenset[date]]] = {Market.INDIA: INDIA_EXTRA_HOLIDAYS, Market.US: frozenset()}
+
+# Regular session close in each exchange's own timezone; used only past the
+# calendar library's coverage. Source: NSE and NYSE trading hours.
+SESSION_CLOSE: Final[dict[Market, tuple[str, time]]] = {
+    Market.INDIA: ("Asia/Kolkata", time(15, 30)),
+    Market.US: ("America/New_York", time(16, 0)),
+}
 
 R2_ENDPOINT_TEMPLATE: Final = "https://{account_id}.r2.cloudflarestorage.com"
 R2_REGION: Final = "auto"

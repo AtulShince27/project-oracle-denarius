@@ -1,5 +1,6 @@
 # Local infrastructure.
 #   pnpm db:up        start the app database (PostgreSQL) on 127.0.0.1:${APP_DB_PORT:-5432}
+#   The pnpm scripts pass --project-directory . so Compose reads the root .env (APP_DB_*).
 #   pnpm sonar:up     start SonarQube on http://localhost:9000 (first login admin/admin, you'll be asked to change it)
 #   pnpm infra:down   stop everything (data persists in the named volumes)
 name: oracle-denarius

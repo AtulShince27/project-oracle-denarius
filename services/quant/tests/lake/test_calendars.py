@@ -40,15 +40,38 @@ def test_missed_sessions_with_no_data_at_all_is_treated_as_stale() -> None:
 def test_india_beyond_library_coverage_falls_back_to_weekdays_with_a_warning(
     caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # The calendar library records Indian holidays only to 2026.
-    assert last_completed_session(Market.INDIA, at("2027-01-06T12:00")) == date(2027, 1, 5)
+    # The calendar library records Indian holidays only to 2026. 12:00 UTC is 17:30 IST,
+    # after the 15:30 close, so Wednesday's session itself is complete.
+    assert last_completed_session(Market.INDIA, at("2027-01-06T12:00")) == date(2027, 1, 6)
     assert "calendar.holidays.unconfirmed" in capsys.readouterr().out
 
 
 def test_missed_sessions_beyond_coverage_counts_weekdays() -> None:
-    # Fri 2027-01-01 counts as a weekday until NSE's 2027 holidays are recorded.
-    assert missed_sessions(Market.INDIA, date(2026, 12, 31), at("2027-01-06T12:00")) == 3
+    # Fri 2027-01-01 counts as a weekday until NSE's 2027 holidays are recorded:
+    # Jan 1, 4, 5 and 6 (closed by 12:00 UTC).
+    assert missed_sessions(Market.INDIA, date(2026, 12, 31), at("2027-01-06T12:00")) == 4
 
 
 def test_missed_sessions_is_zero_when_the_lake_is_ahead() -> None:
     assert missed_sessions(Market.US, date(2026, 12, 8), at("2026-12-07T23:00")) == 0
+
+
+def test_mixed_range_counts_real_sessions_then_weekdays() -> None:
+    # 2026-12-20 (Sun) to 2027-01-05: Christmas is a holiday in covered 2026, so
+    # missed = Dec 21-24, 28-31 (8) + Jan 1, 4, 5 (3 weekdays) = 11, not 12.
+    assert missed_sessions(Market.INDIA, date(2026, 12, 20), at("2027-01-05T12:00")) == 11
+
+
+def test_fallback_counts_today_once_the_exchange_has_closed() -> None:
+    # Tue 2027-01-05: NSE closes 15:30 IST = 10:00 UTC.
+    assert last_completed_session(Market.INDIA, at("2027-01-05T09:59")) == date(2027, 1, 4)
+    assert last_completed_session(Market.INDIA, at("2027-01-05T10:01")) == date(2027, 1, 5)
+
+
+def test_the_last_covered_day_still_uses_the_real_calendar(capsys: pytest.CaptureFixture[str]) -> None:
+    assert last_completed_session(Market.INDIA, at("2026-12-31T12:00")) == date(2026, 12, 31)
+    assert "calendar.holidays.unconfirmed" not in capsys.readouterr().out
+
+
+def test_naive_datetimes_are_treated_as_utc() -> None:
+    assert last_completed_session(Market.US, datetime(2026, 12, 4, 21, 1)) == date(2026, 12, 4)

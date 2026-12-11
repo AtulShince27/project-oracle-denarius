@@ -11,13 +11,15 @@ from quant.constants.log_events import LogEvent, LogField
 from quant.errors import AppError
 from quant.lake.constants import R2_REGION
 from quant.lake.settings import Access, LakeSettings
-from quant.logs import get_logger
 from quant.timing import timed
 
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client
 
 DENIED_CODES = frozenset({"AccessDenied", "403", "Forbidden", "InvalidAccessKeyId", "SignatureDoesNotMatch"})
+NOT_FOUND_CODES = frozenset({"NoSuchKey", "NoSuchBucket", "404", "NotFound"})
+CONFLICT_CODES = frozenset({"PreconditionFailed", "412", "ConditionalRequestConflict"})
+CREATE_ONLY = "*"  # If-None-Match value: write only if the key does not exist yet
 
 
 def make_client(settings: LakeSettings, access: Access) -> "S3Client":
@@ -31,17 +33,25 @@ def make_client(settings: LakeSettings, access: Access) -> "S3Client":
     )
 
 
+def _code_for(r2_code: str) -> ErrorCode:
+    if r2_code in DENIED_CODES:
+        return ErrorCode.LAKE_ACCESS_DENIED
+    if r2_code in NOT_FOUND_CODES:
+        return ErrorCode.LAKE_NOT_FOUND
+    if r2_code in CONFLICT_CODES:
+        return ErrorCode.LAKE_CONFLICT
+    return ErrorCode.LAKE_UNAVAILABLE
+
+
 def _to_app_error(err: Exception, operation: str, key: str) -> AppError:
-    code = ErrorCode.LAKE_UNAVAILABLE
-    if isinstance(err, ClientError) and err.response.get("Error", {}).get("Code") in DENIED_CODES:
-        code = ErrorCode.LAKE_ACCESS_DENIED
-    get_logger().warning(
-        LogEvent.LAKE_REQUEST_FAILED,
-        msg=f"R2 {operation} failed for {key or '(bucket)'}",
-        **{LogField.CODE: code.value, LogField.KEY: key},
-        reason=type(err).__name__,
-    )
-    return AppError(code)
+    """Map a boto error to the catalogue, keeping R2's own code in the detail.
+
+    Not logged here: the caller that handles the error logs it once (rule 4).
+    """
+    r2_code = err.response.get("Error", {}).get("Code", "") if isinstance(err, ClientError) else type(err).__name__
+    code = _code_for(r2_code)
+    spec_detail = AppError(code).detail
+    return AppError(code, f"{spec_detail} (R2 said {r2_code} on {operation} of '{key or '(bucket)'}')")
 
 
 class R2Storage:
@@ -49,10 +59,14 @@ class R2Storage:
         self._client = client
         self._bucket = bucket
 
-    def put_bytes(self, key: str, data: bytes) -> None:
+    def put_bytes(self, key: str, data: bytes, *, overwrite: bool = True) -> None:
+        """Write `key`. With overwrite=False the write fails with LAKE_CONFLICT if `key` exists."""
         try:
             with timed(LogEvent.LAKE_PUT_SUCCEEDED, f"Wrote {key}", **{LogField.KEY: key, LogField.BYTES: len(data)}):
-                self._client.put_object(Bucket=self._bucket, Key=key, Body=data)
+                if overwrite:
+                    self._client.put_object(Bucket=self._bucket, Key=key, Body=data)
+                else:
+                    self._client.put_object(Bucket=self._bucket, Key=key, Body=data, IfNoneMatch=CREATE_ONLY)
         except (ClientError, BotoCoreError) as err:
             raise _to_app_error(err, "put", key) from err
 
@@ -82,6 +96,11 @@ class R2Storage:
             raise _to_app_error(err, "list", prefix) from err
 
     def total_size(self, prefix: str = "") -> int:
+        """Bytes of completed objects under `prefix`.
+
+        Incomplete multipart uploads are not counted. R2 aborts them by default and
+        our tmp/ lifecycle rule aborts them after 1 day, so they cannot accumulate.
+        """
         with timed(LogEvent.LAKE_LIST_SUCCEEDED, f"Measured {prefix or 'the bucket'}", **{LogField.KEY: prefix}):
             total = sum(size for _, size in self.list_objects(prefix))
         return total

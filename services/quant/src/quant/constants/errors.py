@@ -18,6 +18,8 @@ class ErrorCode(StrEnum):
     LAKE_ACCESS_DENIED = "LAKE_ACCESS_DENIED"
     LAKE_UNAVAILABLE = "LAKE_UNAVAILABLE"
     LAKE_STORAGE_FULL = "LAKE_STORAGE_FULL"
+    LAKE_NOT_FOUND = "LAKE_NOT_FOUND"
+    LAKE_CONFLICT = "LAKE_CONFLICT"
 
 
 @dataclass(frozen=True)
@@ -57,5 +59,15 @@ ERROR_CATALOGUE: dict[ErrorCode, ErrorSpec] = {
         HTTPStatus.INSUFFICIENT_STORAGE,
         "Lake storage limit reached",
         "The bucket is above the 9 GB stop limit. Prune snapshots or quarantine before writing again.",
+    ),
+    ErrorCode.LAKE_NOT_FOUND: ErrorSpec(
+        HTTPStatus.NOT_FOUND,
+        "Lake object not found",
+        "The object or bucket does not exist. Check R2_BUCKET and the key, or run the job that writes it.",
+    ),
+    ErrorCode.LAKE_CONFLICT: ErrorSpec(
+        HTTPStatus.CONFLICT,
+        "Lake object already exists",
+        "This object is write-once and already exists. Use a new key instead of overwriting it.",
     ),
 }

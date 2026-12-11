@@ -1,12 +1,15 @@
 """Trading sessions per market, from exchange_calendars (NSE via XBOM, NYSE via XNYS).
 
-The library records Indian holidays only a year or so ahead. Past its coverage we
-fall back to weekdays minus INDIA_EXTRA_HOLIDAYS and log that the holidays are
-unconfirmed, so a missing NSE circular shows up in the logs instead of silently.
+The library records holidays only so far ahead (Indian ones currently to 2026).
+Within its coverage we use its sessions; past it we count weekdays minus
+EXTRA_HOLIDAYS, judge "today" by the exchange's own close time, and log that the
+holidays are unconfirmed, so a missing NSE circular shows up instead of hiding.
+Naive datetimes are treated as UTC.
 """
 
 from datetime import UTC, date, datetime, timedelta
 from functools import cache
+from zoneinfo import ZoneInfo
 
 import exchange_calendars as xc
 import pandas as pd
@@ -15,42 +18,78 @@ from quant.constants.log_events import LogEvent, LogField
 from quant.lake.constants import (
     CALENDAR_CODE,
     CALENDAR_START,
-    INDIA_EXTRA_HOLIDAYS,
+    EXTRA_HOLIDAYS,
     NO_DATA_MISSED_SESSIONS,
+    SESSION_CLOSE,
     Market,
 )
 from quant.logs import get_logger
 
 WEEKEND_START = 5  # Saturday, as date.weekday()
+ONE_DAY = timedelta(days=1)
 
 
 @cache
-def _calendar(market: Market) -> xc.ExchangeCalendar:
+def _calendar_built_on(market: Market, built_on: date) -> xc.ExchangeCalendar:
+    # Keyed by the build date: the library sets the calendar's end relative to
+    # today, so a long-running process rebuilds it once a day.
     return xc.get_calendar(CALENDAR_CODE[market], start=CALENDAR_START)
 
 
-def _covered(market: Market, now: datetime) -> bool:
-    return bool(pd.Timestamp(now).tz_convert(UTC) <= _calendar(market).last_session.tz_localize(UTC))
+def _calendar(market: Market) -> xc.ExchangeCalendar:
+    return _calendar_built_on(market, datetime.now(UTC).date())
+
+
+def _as_utc(now: datetime) -> datetime:
+    return now.replace(tzinfo=UTC) if now.tzinfo is None else now.astimezone(UTC)
+
+
+def _local(market: Market, now: datetime) -> datetime:
+    return now.astimezone(ZoneInfo(SESSION_CLOSE[market][0]))
+
+
+def _coverage_end(market: Market) -> date:
+    end: date = _calendar(market).last_session.date()
+    return end
+
+
+def _is_open_day(market: Market, day: date) -> bool:
+    return day.weekday() < WEEKEND_START and day not in EXTRA_HOLIDAYS[market]
 
 
 def _fallback_last_session(market: Market, now: datetime) -> date:
+    local = _local(market, now)
+    day = local.date()
+    if not (_is_open_day(market, day) and local.time() >= SESSION_CLOSE[market][1]):
+        day -= ONE_DAY
+    while not _is_open_day(market, day):
+        day -= ONE_DAY
     get_logger().warning(
         LogEvent.CALENDAR_HOLIDAYS_UNCONFIRMED,
-        msg=f"{market} holidays are not recorded for {now.date()}; counting weekdays only",
-        **{LogField.SOURCE: CALENDAR_CODE[market]},
+        msg=f"{market} holidays are not recorded for {local.date()}; counting weekdays only",
+        **{LogField.SOURCE: CALENDAR_CODE[market], LogField.MARKET: market.value},
     )
-    day = now.date() - timedelta(days=1)
-    while day.weekday() >= WEEKEND_START or day in INDIA_EXTRA_HOLIDAYS:
-        day -= timedelta(days=1)
     return day
 
 
 def last_completed_session(market: Market, now: datetime) -> date:
     """The latest session whose close has passed at `now`."""
-    if not _covered(market, now):
-        return _fallback_last_session(market, now)
-    stamp = _calendar(market).minute_to_past_session(pd.Timestamp(now).floor("min"))
-    return stamp.date()  # type: ignore[no-any-return]
+    now_utc = _as_utc(now)
+    if _local(market, now_utc).date() > _coverage_end(market):
+        return _fallback_last_session(market, now_utc)
+    calendar = _calendar(market)
+    minute = pd.Timestamp(now_utc).floor("min")
+    if minute > calendar.last_minute:  # after the close of the last covered session
+        last_session: date = calendar.last_session.date()
+        return last_session
+    stamp = calendar.minute_to_past_session(minute)
+    session: date = stamp.date()
+    return session
+
+
+def _weekdays_between(market: Market, first: date, last: date) -> int:
+    days = (first + ONE_DAY * offset for offset in range((last - first).days + 1))
+    return sum(1 for day in days if _is_open_day(market, day))
 
 
 def missed_sessions(market: Market, latest_in_lake: date | None, now: datetime) -> int:
@@ -58,9 +97,11 @@ def missed_sessions(market: Market, latest_in_lake: date | None, now: datetime) 
     if latest_in_lake is None:
         return NO_DATA_MISSED_SESSIONS
     last = last_completed_session(market, now)
-    if latest_in_lake >= last:
+    first = latest_in_lake + ONE_DAY
+    if first > last:
         return 0
-    if not _covered(market, now):
-        weekdays = pd.bdate_range(latest_in_lake + timedelta(days=1), last)
-        return sum(1 for d in weekdays if d.date() not in INDIA_EXTRA_HOLIDAYS)
-    return len(_calendar(market).sessions_in_range(latest_in_lake + timedelta(days=1), last))
+    covered_end = min(last, _coverage_end(market))
+    covered = len(_calendar(market).sessions_in_range(first, covered_end)) if first <= covered_end else 0
+    beyond_start = max(first, _coverage_end(market) + ONE_DAY)
+    beyond = _weekdays_between(market, beyond_start, last) if beyond_start <= last else 0
+    return covered + beyond

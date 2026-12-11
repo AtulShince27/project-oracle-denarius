@@ -61,3 +61,16 @@ def test_size_reports_status_and_fails_only_at_the_stop_limit(
     out = capsys.readouterr().out
     assert "lake.size.measured" in out
     assert status in out
+    if status == "stop":
+        assert "error" in out
+
+
+def test_a_failed_size_read_uses_its_own_event(capsys: pytest.CaptureFixture[str]) -> None:
+    class Broken(SizedStorage):
+        def total_size(self, prefix: str = "") -> int:
+            raise AppError(ErrorCode.LAKE_UNAVAILABLE)
+
+    assert run(["size"], {Access.READ: Broken(0)}) == 1
+    out = capsys.readouterr().out
+    assert "lake.size.failed" in out
+    assert "LAKE_UNAVAILABLE" in out

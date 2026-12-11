@@ -2,6 +2,8 @@
 
 import duckdb
 
+from quant.constants.errors import ErrorCode
+from quant.errors import AppError
 from quant.lake.settings import Access, LakeSettings
 
 SECRET_NAME = "lake"
@@ -25,8 +27,12 @@ def lake_url(bucket: str, key: str) -> str:
 def connect(settings: LakeSettings, access: Access = Access.READ) -> duckdb.DuckDBPyConnection:
     """An in-memory DuckDB session that can read (or, for the job, write) the lake."""
     key_id, secret = settings.credentials(access)
-    con = duckdb.connect()
-    con.execute("INSTALL httpfs")
-    con.execute("LOAD httpfs")
-    con.execute(r2_secret_sql(key_id, secret, settings.r2_account_id))
+    try:
+        con = duckdb.connect()
+        con.execute("INSTALL httpfs")  # a no-op once the extension is cached locally
+        con.execute("LOAD httpfs")
+        con.execute(r2_secret_sql(key_id, secret, settings.r2_account_id))
+    except duckdb.Error as err:
+        # The message names the failing statement; it never contains the secret's value.
+        raise AppError(ErrorCode.LAKE_UNAVAILABLE, f"DuckDB could not set up R2 access: {type(err).__name__}") from err
     return con

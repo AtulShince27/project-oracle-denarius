@@ -68,10 +68,11 @@ def size(settings: LakeSettings, factory: StorageFactory) -> int:
     try:
         total = factory(settings, Access.READ).total_size()
     except AppError as err:
-        get_logger().error(LogEvent.LAKE_CHECK_FAILED, msg=err.detail, **{LogField.CODE: err.code.value})
+        get_logger().error(LogEvent.LAKE_SIZE_FAILED, msg=err.detail, **{LogField.CODE: err.code.value})
         return EXIT_FAILED
     status = assess_size(total)
-    get_logger().info(
+    log = {SizeStatus.OK: get_logger().info, SizeStatus.WARN: get_logger().warning, SizeStatus.STOP: get_logger().error}
+    log[status](
         LogEvent.LAKE_SIZE_MEASURED,
         msg=f"Lake holds {total} bytes: {status}",
         **{LogField.BYTES: total, LogField.STATUS: status.value},
