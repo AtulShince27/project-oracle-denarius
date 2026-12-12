@@ -4,7 +4,8 @@ Listings (see listings.py) join into one instrument only by mechanical rules:
 
 1. they share an ISIN (a rename);
 2. they share a symbol and one starts on the very next session after the other
-   ends (an ISIN change after a split, or the ISIN columns appearing), unless
+   ends, or within HANDOVER_TOLERANCE_SESSIONS when the ISIN column first appears or
+   a split's new ISIN keeps the issuer code and security type, unless
    NSE's symbol-change list says that symbol changed hands on that session;
 3. NSE's symbol-change list says old became new on a session that lines up.
 
@@ -35,6 +36,8 @@ from quant.lake.nse.identity import (
     Rename,
     Review,
     ReviewKind,
+    isin_text,
+    overlap_reviews,
     same_issuer,
 )
 from quant.lake.nse.overrides import LinkOverride, resolve
@@ -45,10 +48,6 @@ __all__ = ["HistoryRow", "Instrument", "LinkResult", "Listing", "Rename", "Revie
 
 def _sort_key(item: Listing) -> tuple[date, str, str, str]:
     return (item.first, item.symbol, item.series or "", item.isin or "")
-
-
-def _isin(item: Listing) -> str:
-    return item.isin or "no ISIN"
 
 
 def _by(listings: Sequence[Listing], attr: str, *, shares_only: bool = False) -> dict[str, list[int]]:
@@ -73,6 +72,7 @@ class _Linker:
         self.position = {day: i for i, day in enumerate(days)}
         self.groups = Groups(len(listings))
         self.reviews: list[Review] = []
+        self.owner_links: list[set[str]] = []  # tickers each owner override joined
 
     def review(self, kind: ReviewKind, detail: str) -> None:
         self.reviews.append(Review(kind, detail))
@@ -94,8 +94,8 @@ class _Linker:
                 if later.first <= earlier.last:
                     self.review(
                         ReviewKind.SYMBOL_OVERLAPS,
-                        f"{symbol}: {_isin(earlier)} until {earlier.last} and {_isin(later)} from {later.first}; "
-                        "kept apart",
+                        f"{symbol}: {isin_text(earlier)} until {earlier.last} and {isin_text(later)} "
+                        f"from {later.first}; kept apart",
                     )
                     latest = b if later.last > earlier.last else latest
                     continue
@@ -104,13 +104,13 @@ class _Linker:
                 elif not self._continues(earlier, later):
                     self.review(
                         ReviewKind.SYMBOL_REUSED_AFTER_GAP,
-                        f"{symbol}: {_isin(earlier)} until {earlier.last}, {_isin(later)} from {later.first}; "
+                        f"{symbol}: {isin_text(earlier)} until {earlier.last}, {isin_text(later)} from {later.first}; "
                         "kept apart",
                     )
                 elif (symbol, later.first) in changed_hands:
                     self.review(
                         ReviewKind.SYMBOL_REUSED_AT_CHANGE,
-                        f"{symbol} changed hands on {later.first} (symbol-change list); {_isin(later)} kept apart",
+                        f"{symbol} changed hands on {later.first} (symbol-change list); {isin_text(later)} kept apart",
                     )
                 else:
                     self.groups.join(latest, b)
@@ -135,6 +135,8 @@ class _Linker:
         """Join a listed change when exactly one old and one new share listing fit its window."""
         by_symbol = _by(self.listings, "symbol", shares_only=True)
         for rename, start in renames:
+            if any({rename.old, rename.new} <= linked for linked in self.owner_links):
+                continue  # the owner linked these tickers (overrides.toml): nothing to decide
             # The old ticker stops 1..tolerance+1 sessions before the change (its last day is
             # before it); the new one starts 0..tolerance sessions after (from the change day on).
             stops = range(1, HANDOVER_TOLERANCE_SESSIONS + 2)
@@ -164,6 +166,7 @@ class _Linker:
     def join_overrides(self, overrides: Iterable[LinkOverride]) -> None:
         """The owner's decisions come first; the rules then skip what they have already joined."""
         for override in overrides:
+            self.owner_links.append({ref.symbol for ref in override.listings})
             positions = [resolve(ref, self.listings, where=override.where) for ref in override.listings]
             for other in positions[1:]:
                 self.groups.join(positions[0], other)
@@ -183,26 +186,6 @@ def _instrument_id(members: Sequence[Listing]) -> str:
     if first.series is not None:
         return INSTRUMENT_ID_FROM_SYMBOL_SERIES.format(symbol=first.symbol, series=first.series, first=first.first)
     return INSTRUMENT_ID_FROM_SYMBOL.format(symbol=first.symbol, first=first.first)
-
-
-def _overlaps(instrument_id: str, members: Sequence[Listing]) -> list[Review]:
-    """Members trading on the same day under different tickers or ISINs: a contradiction worth a look.
-
-    The same ticker and ISIN in two series at once (a share also in a block-deal series) is one
-    security in two venues, not a conflict.
-    """
-    reviews: list[Review] = []
-    for earlier, later in itertools.combinations(members, 2):
-        same_security = earlier.symbol == later.symbol and earlier.isin is not None and earlier.isin == later.isin
-        if later.first <= earlier.last and not same_security:
-            reviews.append(
-                Review(
-                    ReviewKind.OVERLAPPING_LISTINGS,
-                    f"{instrument_id}: {earlier.symbol} ({_isin(earlier)}) and {later.symbol} ({_isin(later)}) "
-                    f"both traded on {later.first}",
-                )
-            )
-    return reviews
 
 
 def _checkable(renames: Iterable[Rename], days: Sequence[date]) -> tuple[list[tuple[Rename, date]], int]:
@@ -241,7 +224,7 @@ def link(
     reviews = linker.reviews
     for group in linker.members():
         instrument_id = _instrument_id(group)
-        reviews.extend(_overlaps(instrument_id, group))
+        reviews.extend(overlap_reviews(instrument_id, group))
         history.extend(HistoryRow(instrument_id, m.symbol, m.isin, m.first, m.last, m.series) for m in group)
         instruments.append(Instrument(instrument_id, min(m.first for m in group), max(m.last for m in group)))
     history.sort(key=lambda h: (h.instrument_id, h.valid_from, h.symbol))

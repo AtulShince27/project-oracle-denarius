@@ -72,13 +72,17 @@ REVIEW_LOG_PER_KIND: Final = 10
 # decides, sending anything doubtful to review.
 NO_ISIN_MAX_GAP_SESSIONS: Final = 20
 
-# Thin trading means a stock can miss the exact day of a handover. Two handovers allow
+# Thin trading means a stock can miss the exact day of a handover. Three handovers allow
 # this many missed sessions: the first ISIN after the no-ISIN years (ISIN column added
-# 2011-06-22), and a listed symbol change. ISIN-to-ISIN changes stay strict.
+# 2011-06-22), a listed symbol change, and a split's new ISIN from the same issuer.
+# Other ISIN-to-ISIN changes stay strict.
 HANDOVER_TOLERANCE_SESSIONS: Final = NO_ISIN_MAX_GAP_SESSIONS
 # An ISIN's first 9 characters: country, issuer code and security type (INE483S01020 -> INE483S01).
 # A split or consolidation keeps them and changes only the serial; the owner decided (2026-12-13)
 # that such a change after a pause of at most HANDOVER_TOLERANCE_SESSIONS is the same security.
+# For fund units (INF...) the 9 characters name the fund house, not the fund: a ticker reused by
+# another fund of the same house within the tolerance would join too. Accepted as very unlikely;
+# an ETF unit split under the same ticker is the case it is for (AXISGOLD, ICICINXT50).
 ISIN_ISSUER_AND_TYPE_LENGTH: Final = 9
 
 # A day's close more than this fraction away from the previous close is listed for
