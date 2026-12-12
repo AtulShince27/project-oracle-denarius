@@ -20,6 +20,32 @@ class LogEvent(StrEnum):
     LAKE_CHECK_FAILED = "lake.connection.check_failed"
     LAKE_SIZE_MEASURED = "lake.size.measured"
     LAKE_SIZE_FAILED = "lake.size.failed"
+    NSE_DOWNLOAD_SUCCEEDED = "lake.nse.download.succeeded"
+    NSE_DOWNLOAD_RETRYING = "lake.nse.download.retrying"
+    NSE_RAW_STORED = "lake.nse.raw.stored"
+    NSE_RAW_EXISTED = "lake.nse.raw.existed"
+    NSE_PROBE_SUCCEEDED = "lake.nse.probe.succeeded"
+    NSE_PROBE_FAILED = "lake.nse.probe.failed"
+    NSE_HOLIDAYS_CHECKED = "lake.nse.holidays.checked"
+    NSE_HOLIDAYS_TRADING_DAY_FOUND = "lake.nse.holidays.trading_day_found"
+    NSE_HOLIDAYS_UNCHECKED = "lake.nse.holidays.unchecked"
+    NSE_PARSE_SUCCEEDED = "lake.nse.parse.succeeded"
+    NSE_LINK_SUCCEEDED = "lake.nse.link.succeeded"
+    NSE_LINK_DAY_FAILED = "lake.nse.link.day_failed"
+    NSE_LINK_REVIEW_NEEDED = "lake.nse.link.review_needed"
+    NSE_LINK_PARTIAL = "lake.nse.link.partial"
+    NSE_LINK_NO_SESSIONS = "lake.nse.link.no_sessions"
+    NSE_LINK_RENAMES_FAILED = "lake.nse.link.renames_failed"
+    NSE_CLEAN_DAY_FAILED = "lake.nse.clean.day_failed"
+    NSE_CLEAN_YEAR_FINISHED = "lake.nse.clean.year_finished"
+    NSE_CLEAN_STOPPED = "lake.nse.clean.stopped"
+    NSE_CLEAN_NO_SESSIONS = "lake.nse.clean.no_sessions"
+    NSE_INSTRUMENTS_SUCCEEDED = "lake.nse.instruments.succeeded"
+    NSE_INSTRUMENTS_FAILED = "lake.nse.instruments.failed"
+    NSE_INSTRUMENTS_SKIPPED = "lake.nse.instruments.skipped"
+    NSE_INSTRUMENTS_STORED_CHANGES = "lake.nse.instruments.stored_changes_used"
+    NSE_INSTRUMENTS_CHANGES_KEPT = "lake.nse.instruments.changes_kept"
+    LAKE_SNAPSHOTS_PRUNED = "lake.snapshots.pruned"
 
 
 class LogField(StrEnum):
@@ -38,6 +64,10 @@ class LogField(StrEnum):
     ACCESS = "access"
     REASON = "reason"
     MARKET = "market"
+    URL = "url"
+    SHA256 = "sha256"
+    ATTEMPT = "attempt"
+    DAY = "day"
 
 
 class Outcome(StrEnum):

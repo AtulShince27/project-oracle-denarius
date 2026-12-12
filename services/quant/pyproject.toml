@@ -12,6 +12,7 @@ dependencies = [
   "duckdb>=2.0.1",
   "pyarrow>=26.0.1",
   "exchange-calendars>=4.13.4",
+  "httpx2>=2.18.0",
 ]
 
 [dependency-groups]
@@ -20,7 +21,6 @@ dev = [
   "pytest-cov>=6.0",
   "ruff>=0.8",
   "mypy>=1.13",
-  "httpx2>=2.18.0",
   "moto[s3]>=5.2.7",
   "boto3-stubs[s3]>=1.44.23",
   "pyarrow-stubs>=20.0.0.20260819",

@@ -1301,6 +1301,7 @@ dependencies = [
     { name = "duckdb" },
     { name = "exchange-calendars" },
     { name = "fastapi" },
+    { name = "httpx2" },
     { name = "pyarrow" },
     { name = "pydantic-settings" },
     { name = "structlog" },
@@ -1310,7 +1311,6 @@ dependencies = [
 [package.dev-dependencies]
 dev = [
     { name = "boto3-stubs", extra = ["s3"] },
-    { name = "httpx2" },
     { name = "hypothesis" },
     { name = "moto", extra = ["s3"] },
     { name = "mypy" },
@@ -1327,6 +1327,7 @@ requires-dist = [
     { name = "duckdb", specifier = ">=2.0.1" },
     { name = "exchange-calendars", specifier = ">=4.13.4" },
     { name = "fastapi", specifier = ">=0.115" },
+    { name = "httpx2", specifier = ">=2.18.0" },
     { name = "pyarrow", specifier = ">=26.0.1" },
     { name = "pydantic-settings", specifier = ">=2.6" },
     { name = "structlog", specifier = ">=24.4" },
@@ -1336,7 +1337,6 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "boto3-stubs", extras = ["s3"], specifier = ">=1.44.23" },
-    { name = "httpx2", specifier = ">=2.18.0" },
     { name = "hypothesis", specifier = ">=6.170.44" },
     { name = "moto", extras = ["s3"], specifier = ">=5.2.7" },
     { name = "mypy", specifier = ">=1.13" },

@@ -27,6 +27,7 @@ LIFETIME_DAYS: Final[dict[Prefix, int | None]] = {
     Prefix.RUNS: None,
 }
 SNAPSHOTS_KEPT: Final = 3
+SNAPSHOT_KEY_TEMPLATE: Final = Prefix.SNAPSHOTS + "{run_id}/{key}"
 
 BYTES_PER_GB: Final = 1024**3
 FREE_TIER_BYTES: Final = 10 * BYTES_PER_GB
@@ -46,6 +47,7 @@ class Market(StrEnum):
 # so the BSE calendar (XBOM) serves NSE too.
 CALENDAR_CODE: Final[dict[Market, str]] = {Market.INDIA: "XBOM", Market.US: "XNYS"}
 CALENDAR_START: Final = "2006-01-01"
+FIRST_LAKE_YEAR: Final = date.fromisoformat(CALENDAR_START).year
 # Sessions to look back when no data exists yet; any value above the block
 # threshold marks the market stale.
 NO_DATA_MISSED_SESSIONS: Final = 10_000
@@ -55,6 +57,38 @@ NO_DATA_MISSED_SESSIONS: Final = 10_000
 # published as of 2026-12-11; add the dates when it is.
 INDIA_EXTRA_HOLIDAYS: Final[frozenset[date]] = frozenset()
 EXTRA_HOLIDAYS: Final[dict[Market, frozenset[date]]] = {Market.INDIA: INDIA_EXTRA_HOLIDAYS, Market.US: frozenset()}
+
+# Muhurat trading: a one-hour Diwali evening session on an exchange holiday. NSE publishes a
+# daily file for it, but the lake leaves these out (owner's decision, 2026-12-12) so every
+# stored day is a full session. Found by `lake nse-holidays` on 2026-12-12 (weekdays only).
+INDIA_MUHURAT_SESSIONS: Final[frozenset[date]] = frozenset(
+    {
+        date(2014, 10, 23),
+        date(2015, 11, 11),
+        date(2017, 10, 19),
+        date(2018, 11, 7),
+        date(2021, 11, 4),
+        date(2022, 10, 24),
+        date(2024, 11, 1),
+        date(2025, 10, 21),
+    }
+)
+MUHURAT_SESSIONS: Final[dict[Market, frozenset[date]]] = {Market.INDIA: INDIA_MUHURAT_SESSIONS, Market.US: frozenset()}
+
+# Corrections to the calendar library inside its coverage, where the exchange changed a
+# holiday after the library's data was written. Found by the backfill (a 404 on a "session").
+# 2013: NSE/BSE moved Muharram from 14 to 15 November on 13 November 2013
+# (Business Standard, 2013-11-13: "Trading holiday now on Friday for Moharram").
+INDIA_CALENDAR_SESSIONS_ADDED: Final[frozenset[date]] = frozenset({date(2013, 11, 14)})
+INDIA_CALENDAR_SESSIONS_REMOVED: Final[frozenset[date]] = frozenset({date(2013, 11, 15)})
+SESSIONS_ADDED: Final[dict[Market, frozenset[date]]] = {
+    Market.INDIA: INDIA_CALENDAR_SESSIONS_ADDED,
+    Market.US: frozenset(),
+}
+SESSIONS_REMOVED: Final[dict[Market, frozenset[date]]] = {
+    Market.INDIA: INDIA_CALENDAR_SESSIONS_REMOVED,
+    Market.US: frozenset(),
+}
 
 # Regular session close in each exchange's own timezone; used only past the
 # calendar library's coverage. Source: NSE and NYSE trading hours.
@@ -67,3 +101,7 @@ R2_ENDPOINT_TEMPLATE: Final = "https://{account_id}.r2.cloudflarestorage.com"
 R2_REGION: Final = "auto"
 PROBE_KEY_TEMPLATE: Final = Prefix.TMP + "connection-check/{run_id}.txt"
 PROBE_BODY: Final = b"oracle-denarius connection check"
+
+# Process exit codes for the `lake` command.
+EXIT_OK: Final = 0
+EXIT_FAILED: Final = 1

@@ -33,17 +33,45 @@ Parquet files in Cloudflare R2, read with DuckDB. Layout, lifetimes and limits f
 | `settings.py` | R2 settings from the root `.env` (or CI's "Dev Environment"); read-only and read-write keys never mix |
 | `storage.py` | R2 over the S3 API; every call logged (`lake.r2.*`), errors mapped to `LAKE_*` catalogue codes |
 | `duck.py` | DuckDB session with an R2 secret; `r2://bucket/key` URLs |
-| `calendars.py` | NSE (XBOM) and NYSE sessions; past the library's Indian holiday data it counts weekdays and logs `calendar.holidays.unconfirmed` |
+| `calendars.py` | NSE (XBOM) and NYSE sessions, with `SESSIONS_ADDED` / `SESSIONS_REMOVED` correcting holidays the exchange moved (Muharram 2013); past the library's Indian holiday data it counts weekdays and logs `calendar.holidays.unconfirmed` |
 | `guards.py` | Freshness (1 missed session warns, 3 block signals) and size (7 GB warns, 9 GB stops) |
 | `runs.py` | One Parquet row per job and dataset under `runs/` |
 | `quality.py` | Checks return failing rows; those rows go to `quarantine/` |
-| `connection.py`, `cli.py` | `lake check-connection` and `lake size` |
+| `connection.py`, `cli.py` | `lake check-connection`, `lake size` and `lake nse-probe` |
+| `nse/urls.py` | Which NSE file holds a day: the old CM bhavcopy up to 2024-07-05, UDiFF from 2024-07-08; its URL and `raw/` key |
+| `nse/download.py` | One request a second, 30 s timeout. 429, 5xx and network errors get 3 retries with doubling waits, then `NSE_UNAVAILABLE` listing every reason. 404 → `NSE_FILE_MISSING`, 403 → `NSE_ACCESS_DENIED`. Any other status, or a body that is not a zip file (a block page), → `NSE_BAD_RESPONSE` at once |
+| `nse/raw.py` | Stores each file once under `raw/nse/bhavcopy/<yyyy>/<mm>/` with its SHA-256; the same bytes again is a no-op, different bytes are refused, and nothing that is not a zip file is ever written |
+| `nse/formats.py`, `nse/parse.py` | Read either format into one table (`date, symbol, series, isin, open, high, low, close, last, prev_close, volume, turnover, trades, source`). The header must match a known layout exactly (CM without ISIN, as in 2006; CM with ISIN; UDiFF); a new NSE layout fails, naming the missing and unexpected columns. Every row must have the header's cell count and a date, symbol and series; numbers must be plain digits. Every series is kept and prices stay unadjusted. Anything unexpected fails with `NSE_FORMAT_UNKNOWN`, naming the line and column |
+| `nse/listings.py` | Daily rows → listings (one security's run on a ticker). Shares (`EQ`, `BE`, `BZ`) key on symbol and ISIN, so a move between those series is one listing; every other series (bonds, warrants, preference shares…) is its own security. Without an ISIN (before 2011-06-22), a ticker absent for more than `NO_ISIN_MAX_GAP_SESSIONS` (20) sessions starts a new listing |
+| `nse/instruments.py`, `nse/identity.py` | One stable id per company. Listings join only on a shared ISIN, the same share ticker continuing on the very next session (within `HANDOVER_TOLERANCE_SESSIONS` instead: the first ISIN after the no-ISIN years, or a split's new ISIN with the same issuer code and security type, the first 9 characters; never if the symbol-change list says the ticker changed hands that day), or a symbol-change entry with exactly one old and one new listing inside the same tolerance. Ids: `IN-<earliest ISIN>`, or `IN-<SYMBOL>-<first day>` if it never had one. Gaps, same-day takeovers, shared symbols, changes that do not line up and overlaps go to review, never guessed; changes outside the range are counted |
+| `nse/renames.py` | Reads NSE's `symbolchange.csv` (old symbol, new symbol, effective date), exact layout only |
+| `nse/checks.py` | Row checks before clean/: no duplicate day+symbol+series, a close above zero, other prices above zero when present, low and high bracketing open and close. Failing rows go to `quarantine/`; a year fails only when more than 0.5% of its rows do (`QUARANTINE_FAIL_FRACTION`), and the year's log line counts failures per check either way (one row can fail several checks). Moves over 25% are counted for review only (splits, until milestone 3) |
+| `nse/clean.py` | Rebuilds one year: reuses raw files already in the lake, downloads the rest, parses, checks, snapshots the previous clean file (last 3 runs kept), writes `clean/prices/market=IN/year=<yyyy>/part.parquet` with `ingested_at`, and logs the run. Checks the 9 GB stop first; a lake that refuses stops the run instead of marking days missing |
+| `nse/backfill.py` | `lake nse-backfill --from-year --to-year` (2006 to this year) and `lake nse-update` (the year of the latest completed session; in January the previous year too). One command is one run id. Both need the write key, and both rebuild the instruments table at the end with the same run id; a lake refusal or unexpected error stops the run and lists the years not attempted |
+| `nse/instrument_table.py` | Links the identity columns of every clean year into `clean/instruments/market=IN/{history,instruments,reviews}.parquet` with the symbol-change list and the owner's overrides. Run at the end of `nse-backfill` and `nse-update` (no command of its own: only those two hold the write key); skipped when the price run stopped. All three tables are snapshotted before any is replaced |
+| `nse/holidays.py` | `lake nse-holidays --from-year --to-year`: asks NSE for the daily file of every weekday the calendar calls a holiday. A file means a missed trading day (add it to `SESSIONS_ADDED` in `lake/constants.py`). Diwali Muhurat sessions are left out of the lake on purpose (`MUHURAT_SESSIONS`) and not asked about; writes nothing, needs no lake key |
+| `nse/symbol_changes.py` | NSE's symbol-change list, kept in `raw/nse/reference/symbolchange/` per day (and per run if it changed that day). Only an unreachable NSE falls back to the latest stored copy, at most 30 days old; a moved file, a block page or a new layout fails the build, and unreadable bytes go to `quarantine/nse_reference/` |
+| `nse/overrides.py`, `nse/overrides.toml` | The owner's list of listings to link by hand (`[[link]]` with a reason and two or more listings). A bad entry stops the build with `LAKE_OVERRIDE_INVALID` |
+| `snapshots.py` | Copies a file to `snapshots/<run>/` before it is replaced and keeps only the newest 3 runs |
+| `nse/linkcheck.py` | `lake nse-link`: runs the linker on real files for a range of days and reports instruments and review items, writing nothing |
+| `nse/probe.py` | Downloads a few days and logs size and checksum, writing nothing; `--parse` also reads each file and reports its row count |
 
 From the repo root:
 
 ```bash
 pnpm lake:check   # your read-only key can list and read, and is refused writes
 pnpm lake:size    # bucket size against the 7 GB warn and 9 GB stop limits
+pnpm lake:nse-probe                      # can this machine download NSE's files? (writes nothing)
+pnpm lake:nse-probe --date 2024-07-08    # specific trading days
+pnpm lake:nse-probe --parse              # also read each file and report its row count
+pnpm lake:nse-link --from 2010-01-01 --to 2010-03-31  # link real days into instruments and report
+pnpm lake:nse-backfill --from-year 2025 --to-year 2026 # rebuild clean years (write key only)
+pnpm lake:nse-update                                   # rebuild this year (write key only)
+pnpm lake:nse-holidays --from-year 2006 --to-year 2026 # check calendar holidays against NSE (no key)
 ```
+
+Company ids live in `clean/instruments/` (next PR), not in the yearly price files: an id depends on a company's whole history, so keeping them apart lets a single year rebuild on its own.
+
+The "NSE clean update" workflow runs `lake nse-update` on GitHub with the job's write key (manual until milestone 6). The "NSE download probe" workflow runs the same check from GitHub's runners on pull requests that touch `nse/`. Test files are made up; real NSE files never go into git (rule 9).
 
 The write key is checked in CI: run the "Lake connection check" workflow from the Actions tab.

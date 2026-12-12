@@ -74,7 +74,8 @@ Plan of record: "Oracle Denarius — Phase-by-Phase Development Plan" (https://c
 - 1 missed session: the app warns with the as-of date. 3 missed sessions: timing signals and alerts are hidden for that market until the job catches up.
 - Every R2 prefix has a fixed lifetime: `raw/` forever (bucket lock), `snapshots/` last 3 rebuilds and at most 30 days, `quarantine/` 30 days, `tmp/` 1 day, `runs/` forever. Lifetimes live in R2 lifecycle rules and in constants, never in ad hoc scripts.
 - Stay inside R2's 10 GB free tier: warn at 7 GB, stop writing and fail the run at 9 GB.
-- Least-privilege keys: the daily job gets Object Read & Write on the lake bucket only; the app and the Mac get Object Read only. No Admin tokens in code, CI or `.env` files.
+- Least-privilege keys: the daily job gets Object Read & Write on the lake bucket only, and the app gets Object Read only. No Admin tokens in code, CI or `.env` files.
+- Owner's exception (2026-12-12): the owner's Mac holds both keys, with no end date. NSE's old archive (2006 to 2024-07-05) answers only the Mac, so backfills and repairs run there. Only `lake nse-backfill` and `lake nse-update` use the write key; every other command reads with the read-only key. If the Mac is lost, rotate both keys in Cloudflare.
 - Market data never enters git and is never served publicly.
 
 ## 10. Branches, pull requests and releases
