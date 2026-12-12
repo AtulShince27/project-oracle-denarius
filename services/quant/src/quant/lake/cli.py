@@ -4,6 +4,7 @@ uv run lake check-connection [--access read|write|both]
 uv run lake size
 uv run lake nse-probe [--date YYYY-MM-DD ...] [--parse]
 uv run lake nse-link --from YYYY-MM-DD --to YYYY-MM-DD
+uv run lake nse-holidays --from-year YYYY --to-year YYYY
 uv run lake nse-backfill --from-year YYYY --to-year YYYY
 uv run lake nse-update
 """
@@ -31,6 +32,7 @@ from quant.lake.nse.backfill import (
     update_years,
 )
 from quant.lake.nse.download import NseDownloader, make_http_client
+from quant.lake.nse.holidays import calendar_holidays, check_holidays
 from quant.lake.nse.linkcheck import link_check
 from quant.lake.nse.overrides import load_overrides
 from quant.lake.nse.probe import PROBE_DEFAULT_DAYS, Fetch, probe
@@ -123,6 +125,9 @@ def _parser() -> argparse.ArgumentParser:
     backfill.add_argument("--from-year", dest="first_year", required=True, type=int, metavar="YYYY")
     backfill.add_argument("--to-year", dest="last_year", required=True, type=int, metavar="YYYY")
     commands.add_parser("nse-update", help="rebuild the year of the latest NSE session (needs the write key)")
+    holidays = commands.add_parser("nse-holidays", help="ask NSE for a file on every calendar holiday (writes nothing)")
+    holidays.add_argument("--from-year", dest="first_year", required=True, type=int, metavar="YYYY")
+    holidays.add_argument("--to-year", dest="last_year", required=True, type=int, metavar="YYYY")
     linker = commands.add_parser(
         "nse-link", help="link a range of NSE days into instruments and report (writes nothing)"
     )
@@ -182,6 +187,13 @@ def main(
     if args.command in ("nse-backfill", "nse-update"):
         years = _years(parser, args, latest_session())
         return _rebuild(years, fetch_factory, lake_factory, sessions_for)
+    if args.command == "nse-holidays":
+        latest = latest_session()
+        years = _years(parser, args, latest)
+        days = calendar_holidays(Market.INDIA, date(years[0], 1, 1), min(date(years[-1], 12, 31), latest))
+        with fetch_factory() as fetch:
+            result = check_holidays(days, fetch)
+        return EXIT_FAILED if result.trading_days or result.unchecked else EXIT_OK
     if args.command == "nse-link":
         if args.first > args.last:
             parser.error("--from must not be after --to")

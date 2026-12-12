@@ -80,6 +80,9 @@ def _csv_text(file: BhavcopyFile, data: bytes) -> str:
         raise _not_understood(file, f"unreadable zip ({type(err).__name__}: {err})") from err
 
 
+TRAILING_COMMA = "(trailing comma)"  # how the error names CM's empty last column
+
+
 class _CellError(ValueError):
     """A cell we read but refuse, with the reason in words."""
 
@@ -91,7 +94,7 @@ def _header_problem(names: tuple[str, ...], spec: FormatSpec) -> str:
     unexpected = [n for n in names if n not in closest]
     duplicated = sorted({n for n in names if names.count(n) > 1})
     parts = [("missing", missing), ("unexpected", unexpected), ("repeated", duplicated)]
-    found = "; ".join(f"{label} {', '.join(cols)}" for label, cols in parts if cols)
+    found = "; ".join(f"{label} {', '.join(n or TRAILING_COMMA for n in cols)}" for label, cols in parts if cols)
     return f"unknown header ({found or 'columns out of order'})"
 
 

@@ -18,6 +18,8 @@ _CM_BASE: Final = ("SYMBOL", "SERIES", "OPEN", "HIGH", "LOW", "CLOSE", "LAST", "
 # The trailing "" is the empty name after CM's trailing comma.
 CM_2006_LAYOUT: Final = (*_CM_BASE, "TIMESTAMP", "")  # e.g. cm02JAN2006: no trade count, no ISIN
 CM_ISIN_LAYOUT: Final = (*_CM_BASE, "TIMESTAMP", "TOTALTRADES", "ISIN", "")  # e.g. cm09MAR2015 to cm05JUL2024
+# Days NSE re-issued later, without the trailing comma (and CRLF line ends): cm10JUL2017, cm13JUL2020.
+CM_ISIN_REISSUED_LAYOUT: Final = (*_CM_BASE, "TIMESTAMP", "TOTALTRADES", "ISIN")
 UDIFF_LAYOUT: Final = (
     "TradDt", "BizDt", "Sgmt", "Src", "FinInstrmTp", "FinInstrmId", "ISIN", "TckrSymb", "SctySrs", "XpryDt",
     "FininstrmActlXpryDt", "StrkPric", "OptnTp", "FinInstrmNm", "OpnPric", "HghPric", "LwPric", "ClsPric", "LastPric",
@@ -26,6 +28,9 @@ UDIFF_LAYOUT: Final = (
 )  # fmt: skip
 
 CM_DATE_SEPARATOR: Final = "-"
+# Re-issued CM files write '13-Jul-20'; the lake starts in 2006, so a two-digit year is 20YY.
+SHORT_YEAR_DIGITS: Final = 2
+SHORT_YEAR_CENTURY: Final = 2000
 UDIFF_DATE_FORMAT: Final = "%Y-%m-%d"
 
 # Numbers in both formats are plain digits with an optional decimal part. Anything
@@ -42,9 +47,10 @@ INT_FIELDS: Final = ("volume", "trades")
 
 
 def cm_date(text: str) -> date:
-    """Parse NSE's CM dates ('2-JAN-2006', '09-MAR-2015') without the locale-dependent %b."""
+    """Parse NSE's CM dates ('2-JAN-2006', '09-MAR-2015', '13-Jul-20') without the locale-dependent %b."""
     day, mon, year = text.split(CM_DATE_SEPARATOR)
-    return date(int(year), MONTH_ABBREVIATIONS.index(mon.upper()) + 1, int(day))
+    full_year = int(year) + (SHORT_YEAR_CENTURY if len(year) == SHORT_YEAR_DIGITS else 0)
+    return date(full_year, MONTH_ABBREVIATIONS.index(mon.upper()) + 1, int(day))
 
 
 def udiff_date(text: str) -> date:
@@ -61,7 +67,7 @@ class FormatSpec:
 
 FORMATS: Final[dict[BhavcopyFormat, FormatSpec]] = {
     BhavcopyFormat.CM: FormatSpec(
-        layouts=(CM_2006_LAYOUT, CM_ISIN_LAYOUT),
+        layouts=(CM_2006_LAYOUT, CM_ISIN_LAYOUT, CM_ISIN_REISSUED_LAYOUT),
         columns={
             "date": "TIMESTAMP",
             "symbol": "SYMBOL",

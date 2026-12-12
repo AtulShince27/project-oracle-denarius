@@ -210,3 +210,29 @@ def test_an_empty_date_says_the_cell_is_empty() -> None:
 
 def test_a_udiff_date_must_be_written_with_dashes() -> None:
     expect_format_error(DAY_UDIFF, zipped(UDIFF_HEADER, UDIFF_ROWS[0].replace("2026-12-10", "20261210", 1)), "TradDt")
+
+
+# NSE re-issued some CM days (e.g. cm10JUL2017, cm13JUL2020) without the trailing comma, with CRLF
+# line ends, and (2020) two-digit years and a folder inside the zip. Headers seen on 2026-12-12.
+REISSUED_HEADER = CM_HEADER.removesuffix(",") + "\r"
+REISSUED_ROW = "ALPHATEST,EQ,100,110,95.5,105.25,105,99.75,1000,104500.5,{date},42,INE000Z01011\r"
+
+
+def test_a_reissued_cm_file_without_the_trailing_comma_is_read() -> None:
+    rows = parse(DAY_2015, zipped(REISSUED_HEADER, REISSUED_ROW.format(date="09-MAR-2015")))
+    assert (rows[0]["symbol"], rows[0]["isin"], rows[0]["trades"], rows[0]["close"]) == (
+        "ALPHATEST",
+        "INE000Z01011",
+        42,
+        105.25,
+    )
+
+
+def test_a_two_digit_year_in_a_cm_date_is_read() -> None:
+    data = zipped(REISSUED_HEADER, REISSUED_ROW.format(date="09-Mar-15"), member="cm09MAR2015bhav.csv/bhav.csv")
+    assert parse(DAY_2015, data)[0]["date"] == DAY_2015
+
+
+def test_a_missing_trailing_column_is_named_in_the_error() -> None:
+    header = CM_HEADER.removesuffix(",ISIN,")
+    expect_format_error(DAY_2015, zipped(header, *CM_ROWS), "missing ISIN, (trailing comma)")

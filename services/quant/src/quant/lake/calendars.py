@@ -1,6 +1,8 @@
 """Trading sessions per market, from exchange_calendars (NSE via XBOM, NYSE via XNYS).
 
-The library records holidays only so far ahead (Indian ones currently to 2026).
+The library records holidays only so far ahead (Indian ones currently to 2026), and
+misses holidays the exchange moved at short notice: SESSIONS_ADDED and SESSIONS_REMOVED
+correct those inside its coverage.
 Within its coverage we use its sessions; past it we count weekdays minus
 EXTRA_HOLIDAYS, judge "today" by the exchange's own close time, and log that the
 holidays are unconfirmed, so a missing NSE circular shows up instead of hiding.
@@ -21,6 +23,8 @@ from quant.lake.constants import (
     EXTRA_HOLIDAYS,
     NO_DATA_MISSED_SESSIONS,
     SESSION_CLOSE,
+    SESSIONS_ADDED,
+    SESSIONS_REMOVED,
     Market,
 )
 from quant.logs import get_logger
@@ -92,6 +96,12 @@ def _open_weekdays(market: Market, first: date, last: date) -> list[date]:
     return [day for day in days if _is_open_day(market, day)]
 
 
+def _corrected(market: Market, first: date, last: date) -> list[date]:
+    library = {stamp.date() for stamp in _calendar(market).sessions_in_range(first, last)}
+    added = {day for day in SESSIONS_ADDED[market] if first <= day <= last}
+    return sorted((library | added) - SESSIONS_REMOVED[market])
+
+
 def sessions_between(market: Market, first: date, last: date) -> list[date]:
     """Every session from `first` to `last`, both included; past the library's coverage, open weekdays."""
     first = max(first, _calendar(market).first_session.date())  # the lake starts at CALENDAR_START
@@ -100,7 +110,7 @@ def sessions_between(market: Market, first: date, last: date) -> list[date]:
     covered_end = min(last, _coverage_end(market))
     covered: list[date] = []
     if first <= covered_end:
-        covered = [stamp.date() for stamp in _calendar(market).sessions_in_range(first, covered_end)]
+        covered = _corrected(market, first, covered_end)
     beyond_start = max(first, _coverage_end(market) + ONE_DAY)
     beyond = _open_weekdays(market, beyond_start, last) if beyond_start <= last else []
     if beyond:

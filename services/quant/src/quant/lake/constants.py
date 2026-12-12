@@ -58,6 +58,21 @@ NO_DATA_MISSED_SESSIONS: Final = 10_000
 INDIA_EXTRA_HOLIDAYS: Final[frozenset[date]] = frozenset()
 EXTRA_HOLIDAYS: Final[dict[Market, frozenset[date]]] = {Market.INDIA: INDIA_EXTRA_HOLIDAYS, Market.US: frozenset()}
 
+# Corrections to the calendar library inside its coverage, where the exchange changed a
+# holiday after the library's data was written. Found by the backfill (a 404 on a "session").
+# 2013: NSE/BSE moved Muharram from 14 to 15 November on 13 November 2013
+# (Business Standard, 2013-11-13: "Trading holiday now on Friday for Moharram").
+INDIA_CALENDAR_SESSIONS_ADDED: Final[frozenset[date]] = frozenset({date(2013, 11, 14)})
+INDIA_CALENDAR_SESSIONS_REMOVED: Final[frozenset[date]] = frozenset({date(2013, 11, 15)})
+SESSIONS_ADDED: Final[dict[Market, frozenset[date]]] = {
+    Market.INDIA: INDIA_CALENDAR_SESSIONS_ADDED,
+    Market.US: frozenset(),
+}
+SESSIONS_REMOVED: Final[dict[Market, frozenset[date]]] = {
+    Market.INDIA: INDIA_CALENDAR_SESSIONS_REMOVED,
+    Market.US: frozenset(),
+}
+
 # Regular session close in each exchange's own timezone; used only past the
 # calendar library's coverage. Source: NSE and NYSE trading hours.
 SESSION_CLOSE: Final[dict[Market, tuple[str, time]]] = {

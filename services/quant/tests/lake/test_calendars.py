@@ -99,3 +99,26 @@ def test_sessions_between_past_library_coverage_warns_holidays_are_unconfirmed(
 ) -> None:
     sessions_between(Market.INDIA, date(2027, 1, 4), date(2027, 1, 8))
     assert "calendar.holidays.unconfirmed" in capsys.readouterr().out
+
+
+def test_india_uses_the_corrected_2013_muharram_holiday() -> None:
+    # NSE moved Muharram 2013 from 14 to 15 November two days before; the library has the old date.
+    week = sessions_between(Market.INDIA, date(2013, 11, 11), date(2013, 11, 18))
+    assert week == [date(2013, 11, 11), date(2013, 11, 12), date(2013, 11, 13), date(2013, 11, 14), date(2013, 11, 18)]
+
+
+def test_a_corrected_session_outside_the_range_is_not_added() -> None:
+    assert sessions_between(Market.INDIA, date(2013, 11, 18), date(2013, 11, 19)) == [
+        date(2013, 11, 18),
+        date(2013, 11, 19),
+    ]
+
+
+def test_every_calendar_correction_lies_inside_the_librarys_coverage() -> None:
+    # Past the coverage, corrections are not applied: holidays there go in EXTRA_HOLIDAYS instead.
+    from quant.lake.calendars import _coverage_end
+    from quant.lake.constants import SESSIONS_ADDED, SESSIONS_REMOVED
+
+    for market in Market:
+        for day in SESSIONS_ADDED[market] | SESSIONS_REMOVED[market]:
+            assert day <= _coverage_end(market), f"{market} {day}: use EXTRA_HOLIDAYS past the coverage"
