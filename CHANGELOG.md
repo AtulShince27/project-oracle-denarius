@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.2.0](https://github.com/AtulShince27/project-oracle-denarius/compare/v0.1.0...v0.2.0) (2026-12-12)
+
+
+### Features
+
+* **lake:** add NSE bhavcopy downloader, raw storage and download probe ([#11](https://github.com/AtulShince27/project-oracle-denarius/issues/11)) ([c95e570](https://github.com/AtulShince27/project-oracle-denarius/commit/c95e57085e9c33812d33dc214c2563718cca51de))
+* **lake:** build the NSE instruments table with owner overrides ([#16](https://github.com/AtulShince27/project-oracle-denarius/issues/16)) ([5ac39ef](https://github.com/AtulShince27/project-oracle-denarius/commit/5ac39efd481514fe51a9c3fd89aa29f0742e4d39))
+* **lake:** fail a clean year only when over 0.5% of its rows are quarantined ([#17](https://github.com/AtulShince27/project-oracle-denarius/issues/17)) ([1aee9ec](https://github.com/AtulShince27/project-oracle-denarius/commit/1aee9ec07e236297e4c3e04018b982c2e06f0433))
+* **lake:** give each NSE company one stable id across renames and ISIN changes ([#13](https://github.com/AtulShince27/project-oracle-denarius/issues/13)) ([4cf9a9d](https://github.com/AtulShince27/project-oracle-denarius/commit/4cf9a9dc7530f94bb79e629dc11e3651712eb9b5))
+* **lake:** link split pauses and three ETF renames in the NSE instruments table ([#20](https://github.com/AtulShince27/project-oracle-denarius/issues/20)) ([cdc3673](https://github.com/AtulShince27/project-oracle-denarius/commit/cdc3673b8c083f4bf04b2ef5febcfbd755f82a5e))
+* **lake:** read both NSE bhavcopy formats into one typed table ([#12](https://github.com/AtulShince27/project-oracle-denarius/issues/12)) ([4b5133e](https://github.com/AtulShince27/project-oracle-denarius/commit/4b5133e3691d72f5c86cd74fa4877664f16e3826))
+* **lake:** rebuild NSE clean prices a year at a time ([#14](https://github.com/AtulShince27/project-oracle-denarius/issues/14)) ([457e76c](https://github.com/AtulShince27/project-oracle-denarius/commit/457e76c2000110c0d1b164f281691ad03c79e729))
+
+
+### Bug Fixes
+
+* **lake:** leave Diwali Muhurat sessions out of the NSE calendar check ([#19](https://github.com/AtulShince27/project-oracle-denarius/issues/19)) ([db81db9](https://github.com/AtulShince27/project-oracle-denarius/commit/db81db96d76074aa1c842170efa3f89db66e95c5))
+* **lake:** read NSE's re-issued CM files and correct the 2013 Muharram holiday ([#18](https://github.com/AtulShince27/project-oracle-denarius/issues/18)) ([9e750fa](https://github.com/AtulShince27/project-oracle-denarius/commit/9e750faeb3aa9967b20417f50ea0cac12548068d))
+
 ## 0.1.0 (2026-12-11)
 
 
