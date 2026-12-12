@@ -1,8 +1,12 @@
 """The records instrument linking works with: listings, symbol changes, and what comes out."""
 
+import itertools
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
+
+from quant.lake.nse.constants import ISIN_ISSUER_AND_TYPE_LENGTH
 
 
 @dataclass(frozen=True)
@@ -64,3 +68,32 @@ class LinkResult:
     instruments: list[Instrument]
     reviews: list[Review]
     renames_outside: int  # symbol changes dated outside the sessions linked, so not checkable here
+
+
+def same_issuer(a: str, b: str) -> bool:
+    """Same issuer code and security type: a split's new ISIN, not another company's."""
+    return a[:ISIN_ISSUER_AND_TYPE_LENGTH] == b[:ISIN_ISSUER_AND_TYPE_LENGTH]
+
+
+def isin_text(item: Listing) -> str:
+    return item.isin or "no ISIN"
+
+
+def overlap_reviews(instrument_id: str, members: Sequence[Listing]) -> list[Review]:
+    """Members trading on the same day under different tickers or ISINs: a contradiction worth a look.
+
+    The same ticker and ISIN in two series at once (a share also in a block-deal series) is one
+    security in two venues, not a conflict.
+    """
+    reviews: list[Review] = []
+    for earlier, later in itertools.combinations(members, 2):
+        same_security = earlier.symbol == later.symbol and earlier.isin is not None and earlier.isin == later.isin
+        if later.first <= earlier.last and not same_security:
+            reviews.append(
+                Review(
+                    ReviewKind.OVERLAPPING_LISTINGS,
+                    f"{instrument_id}: {earlier.symbol} ({isin_text(earlier)}) and {later.symbol} ({isin_text(later)}) "
+                    f"both traded on {later.first}",
+                )
+            )
+    return reviews

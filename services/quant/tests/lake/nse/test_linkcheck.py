@@ -103,7 +103,7 @@ def test_a_partial_run_is_not_reported_as_succeeded_and_says_how_many_days(capsy
 
 def test_a_missing_day_stays_a_gap_and_is_never_bridged(capsys: pytest.CaptureFixture[str]) -> None:
     wed = date(2015, 3, 11)
-    files = {MON: day_file(MON, "GAPPY", isin="INE000Z01011"), wed: day_file(wed, "GAPPY", isin="INE000Z01029")}
+    files = {MON: day_file(MON, "GAPPY", isin="INE000Z01011"), wed: day_file(wed, "GAPPY", isin="INE999Y01029")}
     assert link_check([MON, TUE, wed], serving(files)) == EXIT_FAILED
     out = capsys.readouterr().out
     assert "2 instruments" in out
