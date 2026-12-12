@@ -99,7 +99,13 @@ def test_an_override_that_matches_two_listings_must_say_which() -> None:
 def test_the_overrides_shipped_with_the_code_load_cleanly() -> None:
     from quant.lake.nse.overrides import load_overrides
 
-    assert isinstance(load_overrides(), list)
+    shipped = load_overrides()
+    # Owner's decisions of 2026-12-13: three ETF renames the rules cannot date.
+    assert [[ref.symbol for ref in link.listings] for link in shipped] == [
+        ["RRSLGETF", "NETFLTGILT"],
+        ["RELNV20", "NETFNV20"],
+        ["QUALITY", "QUALITY30"],
+    ]
 
 
 def test_an_isin_narrows_an_override_to_one_listing() -> None:

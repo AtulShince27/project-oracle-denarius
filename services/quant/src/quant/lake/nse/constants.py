@@ -76,6 +76,10 @@ NO_ISIN_MAX_GAP_SESSIONS: Final = 20
 # this many missed sessions: the first ISIN after the no-ISIN years (ISIN column added
 # 2011-06-22), and a listed symbol change. ISIN-to-ISIN changes stay strict.
 HANDOVER_TOLERANCE_SESSIONS: Final = NO_ISIN_MAX_GAP_SESSIONS
+# An ISIN's first 9 characters: country, issuer code and security type (INE483S01020 -> INE483S01).
+# A split or consolidation keeps them and changes only the serial; the owner decided (2026-12-13)
+# that such a change after a pause of at most HANDOVER_TOLERANCE_SESSIONS is the same security.
+ISIN_ISSUER_AND_TYPE_LENGTH: Final = 9
 
 # A day's close more than this fraction away from the previous close is listed for
 # review (plan: 25%). Not a failure: splits and bonuses do it until corporate actions

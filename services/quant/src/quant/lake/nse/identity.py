@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
 
+from quant.lake.nse.constants import ISIN_ISSUER_AND_TYPE_LENGTH
+
 
 @dataclass(frozen=True)
 class Listing:
@@ -64,3 +66,8 @@ class LinkResult:
     instruments: list[Instrument]
     reviews: list[Review]
     renames_outside: int  # symbol changes dated outside the sessions linked, so not checkable here
+
+
+def same_issuer(a: str, b: str) -> bool:
+    """Same issuer code and security type: a split's new ISIN, not another company's."""
+    return a[:ISIN_ISSUER_AND_TYPE_LENGTH] == b[:ISIN_ISSUER_AND_TYPE_LENGTH]

@@ -35,6 +35,7 @@ from quant.lake.nse.identity import (
     Rename,
     Review,
     ReviewKind,
+    same_issuer,
 )
 from quant.lake.nse.overrides import LinkOverride, resolve
 from quant.lake.unionfind import Groups
@@ -84,7 +85,7 @@ class _Linker:
     def join_continuations(self, changed_hands: set[tuple[str, date]]) -> None:
         """Join a share ticker's next listing to whichever earlier one ended last, if it starts the next session.
 
-        The first ISIN after the no-ISIN years may follow within the handover tolerance instead.
+        Within the handover tolerance instead: the first ISIN after the no-ISIN years, or a split's new ISIN.
         """
         for symbol, positions in _by(self.listings, "symbol", shares_only=True).items():
             latest = positions[0]
@@ -127,8 +128,8 @@ class _Linker:
 
     def _continues(self, earlier: Listing, later: Listing) -> bool:
         missed = self._missed(earlier.last, later.first)
-        first_isin = earlier.isin is None and later.isin is not None
-        return missed == 0 or (first_isin and missed <= HANDOVER_TOLERANCE_SESSIONS)
+        paused = later.isin is not None and (earlier.isin is None or same_issuer(earlier.isin, later.isin))
+        return missed == 0 or (paused and missed <= HANDOVER_TOLERANCE_SESSIONS)
 
     def join_renames(self, renames: Iterable[tuple[Rename, date]]) -> None:
         """Join a listed change when exactly one old and one new share listing fit its window."""

@@ -15,3 +15,28 @@
 # series = "..." when that alone matches more than one. An entry that matches no
 # listing, or more than one, stops the rebuild with LAKE_OVERRIDE_INVALID.
 # Keeping listings apart needs no entry: the rules already do that.
+
+# Owner's decisions, 2026-12-13 (instrument review of the 2006-2026 backfill). NSE's
+# symbol-change list dates these ETF renames on a day the rules cannot match; trading
+# moved from the old ticker to the new one on the next session, so they are one fund.
+
+[[link]]
+reason = "RRSLGETF -> NETFLTGILT (Reliance ETF renamed Nippon India): NSE dates it 2016-07-08, but the old ticker last traded 2019-10-29 and the new one first 2019-10-30"
+listings = [
+  { symbol = "RRSLGETF", first = "2016-07-14" },
+  { symbol = "NETFLTGILT", first = "2019-10-30" },
+]
+
+[[link]]
+reason = "RELNV20 -> NETFNV20 (Reliance ETF renamed Nippon India): NSE dates it 2015-06-22, but the old ticker last traded 2019-10-29 and the new one first 2019-10-30"
+listings = [
+  { symbol = "RELNV20", first = "2015-06-24" },
+  { symbol = "NETFNV20", first = "2019-10-30" },
+]
+
+[[link]]
+reason = "QUALITY -> QUALITY30 (ETF rename): the old ticker's only day is the change day itself, 2025-07-18; the new one starts the next session"
+listings = [
+  { symbol = "QUALITY", first = "2025-07-18" },
+  { symbol = "QUALITY30", first = "2025-07-21" },
+]

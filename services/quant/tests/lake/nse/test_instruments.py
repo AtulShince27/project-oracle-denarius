@@ -291,8 +291,35 @@ def test_the_first_isin_after_a_long_absence_is_still_kept_apart() -> None:
     assert [r.kind for r in result.reviews] == [ReviewKind.SYMBOL_REUSED_AFTER_GAP]
 
 
-def test_an_isin_change_after_a_gap_still_needs_the_next_session() -> None:
-    result = link([listing("SPLIT", "INE000Z01011", 0, 1), listing("SPLIT", "INE000Z01029", 3, 5)], S, ())
+def test_an_isin_change_to_another_issuer_after_a_gap_still_needs_the_next_session() -> None:
+    result = link([listing("SPLIT", "INE000Z01011", 0, 1), listing("SPLIT", "INE999Y01029", 3, 5)], S, ())
+    assert len(result.instruments) == 2
+    assert [r.kind for r in result.reviews] == [ReviewKind.SYMBOL_REUSED_AFTER_GAP]
+
+
+# Owner's decision 2026-12-13: a split or consolidation pauses trading for a few sessions and
+# issues a new ISIN with the same issuer code (first 9 characters); that is one security.
+
+
+def test_a_split_pause_with_the_same_issuer_code_is_one_instrument() -> None:
+    result = link([listing("SPLIT", "INE483S01020", 0, 1), listing("SPLIT", "INE483S01038", 3, 5)], S, ())
+    assert {h.instrument_id for h in result.history} == {"IN-INE483S01020"}
+    assert result.reviews == []
+
+
+def test_a_same_issuer_isin_after_a_long_suspension_is_still_kept_apart() -> None:
+    far = NO_ISIN_MAX_GAP_SESSIONS + 3
+    result = link(
+        [Listing("SUSP", "INE891A01014", LONG[0], LONG[1]), Listing("SUSP", "INE891A01022", LONG[far], LONG[far])],
+        LONG,
+        (),
+    )
+    assert len(result.instruments) == 2
+    assert [r.kind for r in result.reviews] == [ReviewKind.SYMBOL_REUSED_AFTER_GAP]
+
+
+def test_a_new_security_type_from_the_same_issuer_is_not_a_split() -> None:
+    result = link([listing("PART", "INE483S01020", 0, 1), listing("PART", "INE483S02010", 3, 5)], S, ())
     assert len(result.instruments) == 2
 
 
