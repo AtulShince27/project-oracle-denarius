@@ -9,6 +9,15 @@ from quant.lake.nse.clean import clean_key
 from quant.lake.storage import R2Storage
 from tests.lake.nse.test_clean import Fetch, day_zip
 
+
+@pytest.fixture(autouse=True)
+def no_owner_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The shipped overrides name real NSE listings that these made-up days do not have."""
+    from quant.lake import cli
+
+    monkeypatch.setattr(cli, "load_overrides", list)
+
+
 NOW = datetime(2026, 12, 11, 12, 0, tzinfo=UTC)
 D2015, D2016 = date(2015, 3, 9), date(2016, 3, 9)
 
