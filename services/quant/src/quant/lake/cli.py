@@ -32,7 +32,7 @@ from quant.lake.nse.backfill import (
     update_years,
 )
 from quant.lake.nse.download import NseDownloader, make_http_client
-from quant.lake.nse.holidays import calendar_holidays, check_holidays
+from quant.lake.nse.holidays import check_known_holidays
 from quant.lake.nse.linkcheck import link_check
 from quant.lake.nse.overrides import load_overrides
 from quant.lake.nse.probe import PROBE_DEFAULT_DAYS, Fetch, probe
@@ -190,9 +190,9 @@ def main(
     if args.command == "nse-holidays":
         latest = latest_session()
         years = _years(parser, args, latest)
-        days = calendar_holidays(Market.INDIA, date(years[0], 1, 1), min(date(years[-1], 12, 31), latest))
+        last = min(date(years[-1], 12, 31), latest)
         with fetch_factory() as fetch:
-            result = check_holidays(days, fetch)
+            result = check_known_holidays(Market.INDIA, date(years[0], 1, 1), last, fetch)
         return EXIT_FAILED if result.trading_days or result.unchecked else EXIT_OK
     if args.command == "nse-link":
         if args.first > args.last:
