@@ -5,6 +5,7 @@ import pytest
 
 from quant.constants.errors import ErrorCode
 from quant.errors import AppError
+from quant.lake.calendars import sessions_between
 from quant.lake.cli import main
 from quant.lake.constants import EXIT_FAILED, EXIT_OK, Market
 from quant.lake.nse.holidays import calendar_holidays, check_holidays
@@ -14,8 +15,8 @@ MUHARRAM_2013 = date(2013, 11, 15)
 DIWALI_2013 = date(2013, 11, 4)
 
 
-YEAR_2013 = [date(2013, 1, 1) + timedelta(days=n) for n in range(365)]
-DAY_BY_URL = {bhavcopy_file(day).url: day for day in YEAR_2013}
+YEARS_2013_2014 = [date(2013, 1, 1) + timedelta(days=n) for n in range(730)]
+DAY_BY_URL = {bhavcopy_file(day).url: day for day in YEARS_2013_2014}
 
 
 class Fetch:
@@ -94,3 +95,20 @@ def test_cli_stops_at_the_latest_session() -> None:
         latest_session=lambda: date(2013, 11, 10),
     )
     assert max(fetch.asked) < date(2013, 11, 10)
+
+
+def test_a_known_muhurat_session_is_left_out_without_asking_nse(capsys: pytest.CaptureFixture[str]) -> None:
+    from quant.lake.constants import INDIA_MUHURAT_SESSIONS
+
+    muhurat = date(2014, 10, 23)
+    assert muhurat in INDIA_MUHURAT_SESSIONS
+    assert muhurat not in calendar_holidays(Market.INDIA, date(2014, 10, 1), date(2014, 10, 31))
+    assert muhurat not in sessions_between(Market.INDIA, date(2014, 10, 1), date(2014, 10, 31))
+    assert "1 Muhurat session left out" in _checked_line(date(2014, 10, 1), date(2014, 10, 31), capsys)
+
+
+def _checked_line(first: date, last: date, capsys: pytest.CaptureFixture[str]) -> str:
+    from quant.lake.nse.holidays import check_known_holidays
+
+    check_known_holidays(Market.INDIA, first, last, Fetch())
+    return next(line for line in capsys.readouterr().out.splitlines() if "holidays.checked" in line)
