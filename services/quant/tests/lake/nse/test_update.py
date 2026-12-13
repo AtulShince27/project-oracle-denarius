@@ -8,7 +8,7 @@ import pytest
 from quant.constants.errors import ErrorCode
 from quant.errors import AppError
 from quant.lake.cli import EXIT_FAILED, EXIT_OK, main
-from quant.lake.nse.backfill import rebuild_years
+from quant.lake.nse.backfill import rebuild_and_link, rebuild_years
 from quant.lake.nse.update import Gate, check_latest
 from quant.lake.nse.urls import bhavcopy_file
 from quant.lake.storage import R2Storage
@@ -20,8 +20,13 @@ __all__ = ["no_owner_overrides"]  # the autouse fixture applies here too
 LATER = date(2015, 3, 10)
 
 
-def seeded(storage: R2Storage) -> None:
-    rebuild_years([2015], storage, Fetch({D2015: zip_for(D2015)}), now=NOW, sessions_for=sessions)
+def seeded(storage: R2Storage, *, instruments: bool = True) -> None:
+    """2015 rebuilt to D2015; with `instruments`, the instruments table too, as nse-update leaves it."""
+    fetch = with_changes(Fetch({D2015: zip_for(D2015)}))
+    if instruments:
+        rebuild_and_link([2015], storage, fetch, now=NOW, sessions_for=sessions, overrides=[])
+    else:
+        rebuild_years([2015], storage, fetch, now=NOW, sessions_for=sessions)
 
 
 def test_a_latest_session_already_in_the_clean_year_is_nothing_new(
@@ -103,3 +108,50 @@ def test_cli_update_stops_with_a_code_when_the_lake_refuses_the_check(
     refusing = Refusing(storage, ErrorCode.LAKE_ACCESS_DENIED)
     assert run_update(refusing, with_changes(Fetch({})), D2015) == EXIT_FAILED
     assert "LAKE_ACCESS_DENIED" in capsys.readouterr().out
+
+
+def test_prices_current_but_instruments_behind_go_ahead_so_a_failed_table_is_retried(storage: R2Storage) -> None:
+    seeded(storage, instruments=False)  # as if the instruments step failed after the prices were written
+    assert check_latest(storage, Fetch({}), D2015, if_published=True) is Gate.GO
+
+
+def test_a_bug_in_the_gate_stops_with_a_code_and_its_traceback(
+    storage: R2Storage, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from quant.lake import cli
+
+    def broken(*args: object, **kwargs: object) -> object:
+        raise ValueError("corrupt parquet")
+
+    monkeypatch.setattr(cli, "check_latest", broken)
+    assert run_update(storage, with_changes(Fetch({})), D2015) == EXIT_FAILED
+    out = capsys.readouterr().out
+    assert "INTERNAL" in out
+    assert "Traceback" in out
+
+
+def test_holidays_on_new_years_day_check_last_year_without_refusing_the_range() -> None:
+    fetch = Fetch({})
+    code = main(
+        ["nse-holidays", "--from-year", "2026", "--to-year", "2026"],
+        fetch_factory=lambda: nullcontext(fetch),
+        latest_session=lambda: date(2026, 12, 31),
+    )
+    assert code == EXIT_OK
+
+
+def test_a_lake_refusal_while_looking_for_the_raw_file_stops(storage: R2Storage) -> None:
+    seeded(storage)
+
+    class NoRawReads(R2Storage):
+        def __init__(self, inner: R2Storage) -> None:
+            self.__dict__.update(inner.__dict__)
+
+        def get_bytes(self, key: str) -> bytes:
+            if key.startswith("raw/"):
+                raise AppError(ErrorCode.LAKE_ACCESS_DENIED)
+            return R2Storage.get_bytes(self, key)
+
+    with pytest.raises(AppError) as info:
+        check_latest(NoRawReads(storage), Fetch({}), LATER, if_published=True)
+    assert info.value.code is ErrorCode.LAKE_ACCESS_DENIED

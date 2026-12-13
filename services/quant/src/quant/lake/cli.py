@@ -18,6 +18,7 @@ from datetime import UTC, date, datetime
 from typing import Protocol
 
 from quant.config import get_settings
+from quant.constants.errors import ErrorCode
 from quant.constants.log_events import LogEvent, LogField
 from quant.errors import AppError
 from quant.lake.calendars import sessions_between
@@ -189,6 +190,12 @@ def _gate_exit(lake: R2Storage, fetch: Fetch, latest: date, if_published: bool) 
         gate = check_latest(lake, fetch, latest, if_published=if_published)
     except AppError as err:
         get_logger().error(LogEvent.NSE_CLEAN_STOPPED, msg=err.detail, **{LogField.CODE: err.code.value})
+        return EXIT_FAILED
+    except Exception as err:  # a bug or a library failure: stop with a code and its traceback
+        detail = f"update check failed: unexpected {type(err).__name__}: {err}"
+        get_logger().error(
+            LogEvent.NSE_CLEAN_STOPPED, msg=detail, exc_info=err, **{LogField.CODE: ErrorCode.INTERNAL.value}
+        )
         return EXIT_FAILED
     return None if gate is Gate.GO else EXIT_OK
 

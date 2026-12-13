@@ -5,7 +5,8 @@
 #
 # Schedule (times in UTC; IST = UTC + 5:30). Scheduled runs use the default branch (main).
 #   20:00 IST weekdays: --if-published, so a file NSE has not posted yet only warns.
-#   23:00 IST weekdays: a missing file fails the run, and GitHub emails the owner.
+#   23:00 IST weekdays: a missing file fails the run. GitHub emails scheduled-run failures to
+#   the account that last changed these cron lines, so the owner should make that change.
 #   Either run exits as "nothing new" when the lake already has the latest session.
 #   09:10 IST on the 1st: `lake nse-holidays` (no lake key) catches a trading day that
 #   the calendar wrongly calls a holiday.
@@ -74,5 +75,6 @@ jobs:
           enable-cache: true
           cache-dependency-glob: services/quant/uv.lock
       - run: uv sync --locked
-      # Last month's year too, so the run on 1 January still checks December.
-      - run: uv run lake nse-holidays --from-year "$(date -u -d '-1 month' +%Y)" --to-year "$(date -u +%Y)"
+      # Years from yesterday's month: on 1 January this checks last year, whose sessions are
+      # complete, and never asks for a year that has no session yet (the CLI refuses that).
+      - run: uv run lake nse-holidays --from-year "$(date -u -d 'yesterday -1 month' +%Y)" --to-year "$(date -u -d 'yesterday' +%Y)"
