@@ -18,6 +18,7 @@ from datetime import UTC, date, datetime
 from typing import Protocol
 
 from quant.config import get_settings
+from quant.constants.errors import ErrorCode
 from quant.constants.log_events import LogEvent, LogField
 from quant.errors import AppError
 from quant.lake.calendars import sessions_between
@@ -36,6 +37,7 @@ from quant.lake.nse.holidays import check_known_holidays
 from quant.lake.nse.linkcheck import link_check
 from quant.lake.nse.overrides import load_overrides
 from quant.lake.nse.probe import PROBE_DEFAULT_DAYS, Fetch, probe
+from quant.lake.nse.update import Gate, check_latest
 from quant.lake.settings import Access, LakeSettings
 from quant.lake.storage import R2Storage, make_client
 from quant.logs import configure_logging, get_logger
@@ -124,7 +126,12 @@ def _parser() -> argparse.ArgumentParser:
     backfill = commands.add_parser("nse-backfill", help="rebuild whole years of NSE clean prices (needs the write key)")
     backfill.add_argument("--from-year", dest="first_year", required=True, type=int, metavar="YYYY")
     backfill.add_argument("--to-year", dest="last_year", required=True, type=int, metavar="YYYY")
-    commands.add_parser("nse-update", help="rebuild the year of the latest NSE session (needs the write key)")
+    update = commands.add_parser("nse-update", help="rebuild the year of the latest NSE session (needs the write key)")
+    update.add_argument(
+        "--if-published",
+        action="store_true",
+        help="if NSE has not posted the latest session's file yet, warn and exit cleanly (the 20:00 IST run)",
+    )
     holidays = commands.add_parser("nse-holidays", help="ask NSE for a file on every calendar holiday (writes nothing)")
     holidays.add_argument("--from-year", dest="first_year", required=True, type=int, metavar="YYYY")
     holidays.add_argument("--to-year", dest="last_year", required=True, type=int, metavar="YYYY")
@@ -153,8 +160,12 @@ def _rebuild(
     fetch_factory: FetchFactory,
     lake_factory: Callable[[], R2Storage],
     sessions_for: SessionsFor,
+    gate: tuple[date, bool] | None = None,
 ) -> int:
-    """nse-backfill and nse-update: overrides and settings first, so a bad one stops before any download."""
+    """nse-backfill and nse-update: overrides and settings first, so a bad one stops before any download.
+
+    `gate` (nse-update only) is the latest session and the --if-published flag: see nse/update.py.
+    """
     try:
         overrides = load_overrides()
     except AppError as err:
@@ -166,8 +177,27 @@ def _rebuild(
         get_logger().error(LogEvent.NSE_CLEAN_STOPPED, msg=err.detail, **{LogField.CODE: err.code.value})
         return EXIT_FAILED
     with fetch_factory() as fetch:
+        stop = None if gate is None else _gate_exit(lake, fetch, *gate)
+        if stop is not None:
+            return stop
         now = datetime.now(UTC)
         return rebuild_and_link(years, lake, fetch, now=now, sessions_for=sessions_for, overrides=overrides)
+
+
+def _gate_exit(lake: R2Storage, fetch: Fetch, latest: date, if_published: bool) -> int | None:
+    """None: go ahead with the rebuild. Otherwise the exit code to stop with (see nse/update.py)."""
+    try:
+        gate = check_latest(lake, fetch, latest, if_published=if_published)
+    except AppError as err:
+        get_logger().error(LogEvent.NSE_CLEAN_STOPPED, msg=err.detail, **{LogField.CODE: err.code.value})
+        return EXIT_FAILED
+    except Exception as err:  # a bug or a library failure: stop with a code and its traceback
+        detail = f"update check failed: unexpected {type(err).__name__}: {err}"
+        get_logger().error(
+            LogEvent.NSE_CLEAN_STOPPED, msg=detail, exc_info=err, **{LogField.CODE: ErrorCode.INTERNAL.value}
+        )
+        return EXIT_FAILED
+    return None if gate is Gate.GO else EXIT_OK
 
 
 def main(
@@ -185,8 +215,9 @@ def main(
     app = get_settings()
     configure_logging(app.log_level, json=app.log_json)
     if args.command in ("nse-backfill", "nse-update"):
-        years = _years(parser, args, latest_session())
-        return _rebuild(years, fetch_factory, lake_factory, sessions_for)
+        latest = latest_session()
+        gate = (latest, args.if_published) if args.command == "nse-update" else None
+        return _rebuild(_years(parser, args, latest), fetch_factory, lake_factory, sessions_for, gate)
     if args.command == "nse-holidays":
         latest = latest_session()
         years = _years(parser, args, latest)

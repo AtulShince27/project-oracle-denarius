@@ -54,7 +54,8 @@ NO_DATA_MISSED_SESSIONS: Final = 10_000
 
 # Indian trading holidays beyond the calendar library's coverage, from NSE
 # circulars. Source and as-of date per year. 2027: NSE circular not yet
-# published as of 2026-12-11; add the dates when it is.
+# published as of 2026-12-12; add the dates before 2027-01-01, or every
+# 2027 holiday reports a missing file in the scheduled update.
 INDIA_EXTRA_HOLIDAYS: Final[frozenset[date]] = frozenset()
 EXTRA_HOLIDAYS: Final[dict[Market, frozenset[date]]] = {Market.INDIA: INDIA_EXTRA_HOLIDAYS, Market.US: frozenset()}
 

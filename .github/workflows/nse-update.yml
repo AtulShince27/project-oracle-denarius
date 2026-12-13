@@ -1,11 +1,23 @@
 # Rebuilds this year's NSE clean prices in the lake: downloads any session's file the lake
-# lacks into raw/, checks every row, writes clean/prices/market=IN/year=<this year>/, and
-# logs the run. Manual for now; milestone 6 adds the weekday schedule. GitHub's runners
-# can fetch NSE's UDiFF files (2024-07-08 onward); older years are backfilled from the Mac.
+# lacks into raw/, checks every row, writes clean/prices/market=IN/year=<this year>/, rebuilds
+# the instruments table, and logs the run. GitHub's runners can fetch NSE's UDiFF files
+# (2024-07-08 onward); older years are backfilled from the Mac.
+#
+# Schedule (times in UTC; IST = UTC + 5:30). Scheduled runs use the default branch (main).
+#   20:00 IST weekdays: --if-published, so a file NSE has not posted yet only warns.
+#   23:00 IST weekdays: a missing file fails the run. GitHub emails scheduled-run failures to
+#   the account that last changed these cron lines, so the owner should make that change.
+#   Either run exits as "nothing new" when the lake already has the latest session.
+#   09:10 IST on the 1st: `lake nse-holidays` (no lake key) catches a trading day that
+#   the calendar wrongly calls a holiday.
 name: NSE clean update
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '30 14 * * 1-5'
+    - cron: '30 17 * * 1-5'
+    - cron: '40 3 1 * *'
 
 permissions:
   contents: read
@@ -17,6 +29,7 @@ concurrency:
 jobs:
   update:
     name: Rebuild this year's NSE prices
+    if: github.event.schedule != '40 3 1 * *'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: Dev Environment
@@ -39,5 +52,29 @@ jobs:
           enable-cache: true
           cache-dependency-glob: services/quant/uv.lock
       - run: uv sync --locked
-      - run: uv run lake nse-update
+      - name: Run uv run lake nse-update
+        env:
+          IF_PUBLISHED: ${{ github.event.schedule == '30 14 * * 1-5' && '--if-published' || '' }}
+        run: uv run lake nse-update $IF_PUBLISHED
       - run: uv run lake size
+
+  holidays:
+    name: Check calendar holidays against NSE
+    if: github.event.schedule == '40 3 1 * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: services/quant
+    env:
+      LOG_JSON: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: services/quant/uv.lock
+      - run: uv sync --locked
+      # Years from yesterday's month: on 1 January this checks last year, whose sessions are
+      # complete, and never asks for a year that has no session yet (the CLI refuses that).
+      - run: uv run lake nse-holidays --from-year "$(date -u -d 'yesterday -1 month' +%Y)" --to-year "$(date -u -d 'yesterday' +%Y)"

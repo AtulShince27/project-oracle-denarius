@@ -39,6 +39,8 @@ class LogEvent(StrEnum):
     NSE_CLEAN_DAY_FAILED = "lake.nse.clean.day_failed"
     NSE_CLEAN_YEAR_FINISHED = "lake.nse.clean.year_finished"
     NSE_CLEAN_STOPPED = "lake.nse.clean.stopped"
+    NSE_UPDATE_NOTHING_NEW = "lake.nse.update.nothing_new"
+    NSE_UPDATE_NOT_PUBLISHED = "lake.nse.update.not_published"
     NSE_CLEAN_NO_SESSIONS = "lake.nse.clean.no_sessions"
     NSE_INSTRUMENTS_SUCCEEDED = "lake.nse.instruments.succeeded"
     NSE_INSTRUMENTS_FAILED = "lake.nse.instruments.failed"
