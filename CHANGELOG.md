@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/AtulShince27/project-oracle-denarius/compare/v0.2.0...v0.3.0) (2026-12-13)
+
+
+### Features
+
+* **lake:** run the NSE update every weekday evening and check holidays monthly ([#24](https://github.com/AtulShince27/project-oracle-denarius/issues/24)) ([d496ef9](https://github.com/AtulShince27/project-oracle-denarius/commit/d496ef9f36d9320cf5914b52aed92b8fc10db493))
+
 ## [0.2.0](https://github.com/AtulShince27/project-oracle-denarius/compare/v0.1.0...v0.2.0) (2026-12-12)
 
 
