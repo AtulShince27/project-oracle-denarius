@@ -21,6 +21,7 @@ from quant.lake.constants import (
     CALENDAR_CODE,
     CALENDAR_START,
     EXTRA_HOLIDAYS,
+    MUHURAT_SESSIONS,
     NO_DATA_MISSED_SESSIONS,
     SESSION_CLOSE,
     SESSIONS_ADDED,
@@ -99,7 +100,7 @@ def _open_weekdays(market: Market, first: date, last: date) -> list[date]:
 def _corrected(market: Market, first: date, last: date) -> list[date]:
     library = {stamp.date() for stamp in _calendar(market).sessions_in_range(first, last)}
     added = {day for day in SESSIONS_ADDED[market] if first <= day <= last}
-    return sorted((library | added) - SESSIONS_REMOVED[market])
+    return sorted((library | added) - SESSIONS_REMOVED[market] - MUHURAT_SESSIONS[market])
 
 
 def sessions_between(market: Market, first: date, last: date) -> list[date]:

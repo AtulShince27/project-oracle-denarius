@@ -122,3 +122,56 @@ def test_every_calendar_correction_lies_inside_the_librarys_coverage() -> None:
     for market in Market:
         for day in SESSIONS_ADDED[market] | SESSIONS_REMOVED[market]:
             assert day <= _coverage_end(market), f"{market} {day}: use EXTRA_HOLIDAYS past the coverage"
+
+
+# Weekend and other special sessions NSE traded and the calendar library misses, each proved by
+# NSE's daily file and by the next day's previous closes (m3 probe, 2026-12-13).
+SPECIAL_SESSIONS = [
+    date(2006, 4, 29),
+    date(2006, 6, 25),
+    date(2010, 2, 6),
+    date(2012, 1, 7),
+    date(2012, 3, 3),
+    date(2012, 4, 28),
+    date(2012, 9, 8),
+    date(2013, 5, 11),
+    date(2014, 3, 22),
+    date(2015, 2, 28),
+    date(2020, 2, 1),
+    date(2024, 3, 2),
+    date(2024, 5, 18),
+    date(2026, 2, 1),
+]
+
+
+def test_a_special_saturday_session_is_a_session() -> None:
+    assert sessions_between(Market.INDIA, date(2012, 1, 6), date(2012, 1, 9)) == [
+        date(2012, 1, 6),
+        date(2012, 1, 7),
+        date(2012, 1, 9),
+    ]
+
+
+@pytest.mark.parametrize("day", SPECIAL_SESSIONS)
+def test_every_known_special_session_is_a_session(day: date) -> None:
+    assert sessions_between(Market.INDIA, day, day) == [day]
+
+
+def test_a_weekday_muhurat_session_the_library_counts_is_left_out() -> None:
+    # Diwali 2012: the library lists 13 November as a session; it was the one-hour Muhurat.
+    week = sessions_between(Market.INDIA, date(2012, 11, 12), date(2012, 11, 16))
+    assert date(2012, 11, 13) not in week
+    assert date(2012, 11, 12) in week
+
+
+def test_no_muhurat_session_is_ever_a_session() -> None:
+    from quant.lake.constants import INDIA_MUHURAT_SESSIONS
+
+    sessions = set(sessions_between(Market.INDIA, date(2006, 1, 1), date(2026, 12, 31)))
+    assert not sessions & INDIA_MUHURAT_SESSIONS
+
+
+def test_the_muhurat_list_covers_every_diwali_the_lake_holds() -> None:
+    from quant.lake.constants import INDIA_MUHURAT_SESSIONS
+
+    assert {day.year for day in INDIA_MUHURAT_SESSIONS} == set(range(2006, 2027))

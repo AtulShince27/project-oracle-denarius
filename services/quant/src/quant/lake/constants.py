@@ -59,19 +59,35 @@ NO_DATA_MISSED_SESSIONS: Final = 10_000
 INDIA_EXTRA_HOLIDAYS: Final[frozenset[date]] = frozenset()
 EXTRA_HOLIDAYS: Final[dict[Market, frozenset[date]]] = {Market.INDIA: INDIA_EXTRA_HOLIDAYS, Market.US: frozenset()}
 
-# Muhurat trading: a one-hour Diwali evening session on an exchange holiday. NSE publishes a
-# daily file for it, but the lake leaves these out (owner's decision, 2026-12-12) so every
-# stored day is a full session. Found by `lake nse-holidays` on 2026-12-12 (weekdays only).
+# Muhurat trading: a one-hour Diwali evening session, usually on an exchange holiday or a
+# weekend. NSE publishes a daily file for it, but the lake leaves these out (owner's decision,
+# 2026-12-12) so every stored day is a full session. The calendar drops them even where the
+# library counts one as a normal day (2007, 2008, 2010-2012). Weekday dates 2014-2025 found by
+# `lake nse-holidays` (2026-12-12); weekend dates by the m3 probe (2026-12-13), each proved by
+# its NSE file; the library's pre-2014 weekday dates are that year's Diwali (Lakshmi Puja).
 INDIA_MUHURAT_SESSIONS: Final[frozenset[date]] = frozenset(
     {
+        date(2006, 10, 21),
+        date(2007, 11, 9),
+        date(2008, 10, 28),
+        date(2009, 10, 17),
+        date(2010, 11, 5),
+        date(2011, 10, 26),
+        date(2012, 11, 13),
+        date(2013, 11, 3),
         date(2014, 10, 23),
         date(2015, 11, 11),
+        date(2016, 10, 30),
         date(2017, 10, 19),
         date(2018, 11, 7),
+        date(2019, 10, 27),
+        date(2020, 11, 14),
         date(2021, 11, 4),
         date(2022, 10, 24),
+        date(2023, 11, 12),
         date(2024, 11, 1),
         date(2025, 10, 21),
+        date(2026, 11, 8),
     }
 )
 MUHURAT_SESSIONS: Final[dict[Market, frozenset[date]]] = {Market.INDIA: INDIA_MUHURAT_SESSIONS, Market.US: frozenset()}
@@ -80,7 +96,29 @@ MUHURAT_SESSIONS: Final[dict[Market, frozenset[date]]] = {Market.INDIA: INDIA_MU
 # holiday after the library's data was written. Found by the backfill (a 404 on a "session").
 # 2013: NSE/BSE moved Muharram from 14 to 15 November on 13 November 2013
 # (Business Standard, 2013-11-13: "Trading holiday now on Friday for Moharram").
-INDIA_CALENDAR_SESSIONS_ADDED: Final[frozenset[date]] = frozenset({date(2013, 11, 14)})
+# Special sessions on days the library marks closed: Saturday and Sunday sessions (budget days
+# 2015-02-28, 2020-02-01, 2026-02-01; disaster-recovery tests 2014-03-22, 2024-03-02,
+# 2024-05-18; others NSE scheduled). Each proved by NSE's daily file and by the next day's
+# previous closes matching that file's closes for every share (m3 probe, 2026-12-13).
+INDIA_CALENDAR_SESSIONS_ADDED: Final[frozenset[date]] = frozenset(
+    {
+        date(2006, 4, 29),
+        date(2006, 6, 25),
+        date(2010, 2, 6),
+        date(2012, 1, 7),
+        date(2012, 3, 3),
+        date(2012, 4, 28),
+        date(2012, 9, 8),
+        date(2013, 5, 11),
+        date(2013, 11, 14),
+        date(2014, 3, 22),
+        date(2015, 2, 28),
+        date(2020, 2, 1),
+        date(2024, 3, 2),
+        date(2024, 5, 18),
+        date(2026, 2, 1),
+    }
+)
 INDIA_CALENDAR_SESSIONS_REMOVED: Final[frozenset[date]] = frozenset({date(2013, 11, 15)})
 SESSIONS_ADDED: Final[dict[Market, frozenset[date]]] = {
     Market.INDIA: INDIA_CALENDAR_SESSIONS_ADDED,
