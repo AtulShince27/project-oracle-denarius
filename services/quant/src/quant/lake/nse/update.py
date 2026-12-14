@@ -2,7 +2,7 @@
 
 The weekday schedule runs twice (20:00 and 23:00 IST) and on holidays too, so most runs
 have nothing to do: if the clean year and the instruments table both reach the latest
-session, the run says so and stops. A run whose instruments step failed is retried by the
+session, and its PR file is in raw/, the run says so and stops. A run whose instruments step failed is retried by the
 next one, because the instruments table is then behind.
 
 The 20:00 run passes `--if-published`: a file NSE has not posted yet is then a warning, and
@@ -21,9 +21,10 @@ from quant.constants.errors import ErrorCode
 from quant.constants.log_events import LogEvent, LogField
 from quant.errors import AppError
 from quant.lake.nse.clean import Fetch, clean_key
+from quant.lake.nse.constants import PR_START
 from quant.lake.nse.instrument_table import INSTRUMENTS_KEY
 from quant.lake.nse.raw import store_raw
-from quant.lake.nse.urls import bhavcopy_file
+from quant.lake.nse.urls import bhavcopy_file, pr_file
 from quant.lake.storage import R2Storage
 from quant.logs import get_logger
 
@@ -40,7 +41,11 @@ class Gate(StrEnum):
 def check_latest(store: R2Storage, fetch: Fetch, latest: date, *, if_published: bool) -> Gate:
     """Whether the update should rebuild; lake and NSE errors other than a late file raise."""
     fields = {LogField.DAY: latest.isoformat()}
-    if _covers(store, clean_key(latest.year), DATE, latest) and _covers(store, INSTRUMENTS_KEY, LAST_DATE, latest):
+    if (
+        _covers(store, clean_key(latest.year), DATE, latest)
+        and _covers(store, INSTRUMENTS_KEY, LAST_DATE, latest)
+        and (latest < PR_START or _stored(store, pr_file(latest).raw_key))
+    ):
         get_logger().info(
             LogEvent.NSE_UPDATE_NOTHING_NEW, msg=f"{latest} is already in the clean prices: nothing new", **fields
         )
