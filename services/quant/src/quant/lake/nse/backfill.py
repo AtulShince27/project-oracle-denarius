@@ -22,6 +22,7 @@ from quant.lake.constants import EXIT_FAILED, EXIT_OK, Market
 from quant.lake.nse.clean import LAKE_REFUSALS, Fetch, rebuild_year
 from quant.lake.nse.instrument_table import build_instruments, record_instruments_run
 from quant.lake.nse.overrides import LinkOverride
+from quant.lake.nse.pr_files import collect_pr_files
 from quant.lake.storage import R2Storage
 from quant.logs import get_logger
 
@@ -117,7 +118,28 @@ def rebuild_and_link(
         )
         return prices.exit_code
     table = rebuild_instrument_table(store, fetch, now=now, overrides=overrides, run_id=run_id)
-    return combine_exit(prices.exit_code, table)
+    pr = collect_pr(years, store, fetch, sessions_for=sessions_for, run_id=run_id)
+    return combine_exit(prices.exit_code, table, pr)
+
+
+def collect_pr(years: Iterable[int], store: R2Storage, fetch: Fetch, *, sessions_for: SessionsFor, run_id: str) -> int:
+    """Keep the PR zip of every session in the years (from 2010); a stop is logged once with its code."""
+    days = [day for year in years for day in sessions_for(year)]
+    if not days:
+        return EXIT_OK
+    try:
+        return collect_pr_files(store, fetch, days, latest=max(days)).exit_code
+    except AppError as err:
+        code, detail, error = err.code, err.detail, None
+    except Exception as err:  # a bug or a library failure: stop with a code and its traceback
+        code, detail, error = ErrorCode.INTERNAL, f"unexpected {type(err).__name__}: {err}", err
+    get_logger().error(
+        LogEvent.NSE_PR_STOPPED,
+        msg=f"Run {run_id}: PR files stopped: {detail}",
+        exc_info=error,
+        **{LogField.CODE: code.value, LogField.OUTCOME: Outcome.FAILED.value},
+    )
+    return EXIT_FAILED
 
 
 def combine_exit(*codes: int) -> int:
