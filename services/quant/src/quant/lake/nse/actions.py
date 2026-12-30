@@ -9,10 +9,10 @@ instrument becomes a review with its reason. Nothing is guessed.
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import date
+from datetime import date, timedelta
 from enum import StrEnum
 
-from quant.lake.nse.constants import ACTIONS_SOURCE
+from quant.lake.nse.constants import ACTION_MOVED_MAX_DAYS, ACTIONS_SOURCE
 from quant.lake.nse.identity import HistoryRow, Tickers
 from quant.lake.nse.notices import Notice
 from quant.lake.nse.purpose_words import Kind
@@ -23,6 +23,7 @@ class Reason(StrEnum):
     UNCLEAR = "unclear"  # the purpose could not be read
     CONFLICT = "conflict"  # two notices for one day disagree
     NO_EX_DATE = "no_ex_date"
+    MOVED = "moved"  # NSE gave it a later ex-date, where it counts; nothing to do
     LISTED_LATE = "listed_late"  # NSE first listed it after its ex-date
     NOT_LINKED = "not_linked"  # no single instrument held the ticker that day
 
@@ -39,6 +40,7 @@ class Action:
     face_before: float | None = None
     face_after: float | None = None
     premium: float | None = None
+    issue_price: float | None = None  # rights: face value plus premium; None when the face value is not known
     purpose: str = ""
     possibly_cut: bool = False
     source: str = ACTIONS_SOURCE
@@ -67,6 +69,7 @@ Read = tuple[str, Reading]
 def build_actions(notices: Iterable[Notice], history: Sequence[HistoryRow]) -> ActionResult:
     tickers = Tickers(history)
     dated: dict[tuple[date, str], set[str]] = defaultdict(set)
+    to_the_end: set[tuple[date, str]] = set()  # still listed on the ex-date itself
     undated: dict[tuple[str, str, date | None], date] = {}
     late: dict[tuple[date, str], set[str]] = defaultdict(set)
     for item in notices:
@@ -74,12 +77,15 @@ def build_actions(notices: Iterable[Notice], history: Sequence[HistoryRow]) -> A
             late[(item.ex_date, item.symbol)].add(item.purpose)
         elif item.ex_date is not None:
             dated[(item.ex_date, item.symbol)].add(item.purpose)
+            if item.file_day == item.ex_date:
+                to_the_end.add((item.ex_date, item.symbol))
         else:
             key = (item.symbol, item.purpose, item.record_date)
             undated[key] = min(item.file_day, undated.get(key, item.file_day))
     result = ActionResult()
     for (ex_date, symbol), purposes in sorted(dated.items()):
         _one_day(symbol, ex_date, sorted(purposes), tickers, result)
+    _drop_moved(result, to_the_end)
     _late_reviews(late, tickers, result)
     _undated_reviews(undated, dated, tickers, result)
     return result
@@ -143,6 +149,31 @@ def _separate(reads: list[Read]) -> bool:
     """Whether every notice names its own dividend (final, interim, special): then all of them are paid."""
     names = [name for _, reading in reads for name in reading.dividends]
     return len(reads) > 1 and len(names) == len(set(names))
+
+
+def _drop_moved(result: ActionResult, to_the_end: set[tuple[date, str]]) -> None:
+    """An action NSE stopped listing before its ex-date and listed again, on the same terms, for a later one."""
+
+    def terms(action: Action) -> Action:
+        return replace(action, symbol="", ex_date=date.min, purpose="", possibly_cut=False)
+
+    dates: dict[Action, list[date]] = defaultdict(list)
+    for action in result.actions:
+        dates[terms(action)].append(action.ex_date)
+    kept = []
+    for action in result.actions:
+        limit = action.ex_date + timedelta(days=ACTION_MOVED_MAX_DAYS)
+        later = [day for day in dates[terms(action)] if action.ex_date < day <= limit]
+        if not later or (action.ex_date, action.symbol) in to_the_end:
+            kept.append(action)
+            continue
+        detail = f"NSE moved it to {min(later)}, where it counts"
+        result.reviews.append(
+            ActionReview(
+                Reason.MOVED, action.symbol, action.instrument_id, action.ex_date, None, action.purpose, detail
+            )
+        )
+    result.actions[:] = kept
 
 
 def _late_reviews(late: dict[tuple[date, str], set[str]], tickers: Tickers, result: ActionResult) -> None:

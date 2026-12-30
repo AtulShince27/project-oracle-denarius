@@ -12,7 +12,7 @@ import pytest
 from quant.constants.errors import ErrorCode
 from quant.errors import AppError
 from quant.lake.constants import EXIT_FAILED, EXIT_OK, SIZE_STOP_BYTES
-from quant.lake.nse import backfill
+from quant.lake.nse import backfill, notice_table
 from quant.lake.nse.action_table import ActionTableResult, actions_through, update_actions
 from quant.lake.nse.constants import ACTION_REVIEWS_KEY, ACTIONS_KEY, NOTICES_KEY_TEMPLATE
 from quant.lake.nse.instrument_table import HISTORY_KEY, HISTORY_SCHEMA
@@ -101,6 +101,45 @@ def test_a_finished_year_is_not_read_again(lake: R2Storage) -> None:
     store_pr(lake, D2014, [(D2014, "BONUS 5:1")])
     update(lake, [2015], LATER_RUN)
     assert purposes(lake)[0] == (D2014, "BONUS 1:1")
+
+
+def test_an_action_nse_drops_only_on_its_ex_date_still_happened(lake: R2Storage) -> None:
+    # In 2022-23 NSE left actions out of the ex-date's own file when the record date was the same day.
+    store_pr(lake, WED, [(date(2015, 3, 12), "BONUS 9:1")])
+    update(lake, [2015])
+    assert (WED, "BONUS 1:2") in purposes(lake)
+
+
+def test_a_dropped_bonus_counts_although_nse_still_lists_the_meeting_that_day(lake: R2Storage) -> None:
+    store_pr(lake, TUE, [(TUE, "DIV - RS 3 PER SH"), (WED, "BONUS 1:2"), (WED, "DIV - RS 7 PER SH")])
+    store_pr(lake, WED, [(WED, "ANNUAL GENERAL MEETING"), (WED, "DIV - RS 6 PER SH")])
+    update(lake, [2015])
+    # The dividend was reworded, so its last wording counts; nothing replaced the bonus.
+    assert sorted(p for day, p in purposes(lake) if day == WED) == ["BONUS 1:2", "DIV - RS 6 PER SH"]
+
+
+def test_an_unclear_notice_on_the_ex_date_is_reviewed_not_replaced_by_older_terms(lake: R2Storage) -> None:
+    store_pr(lake, WED, [(WED, "BONUS 1.5:2")])
+    update(lake, [2015])
+    assert WED not in [day for day, _ in purposes(lake)]
+    assert [row["ex_date"] for row in rows(lake, ACTION_REVIEWS_KEY)] == [TUE, WED]
+
+
+def test_an_action_nse_drops_earlier_was_withdrawn(lake: R2Storage) -> None:
+    store_pr(lake, MON, [(MON, "DIV - RS 2 PER SH"), (WED, "BONUS 7:1")])
+    store_pr(lake, TUE, [(TUE, "DIV - RS 3 PER SH")])
+    store_pr(lake, WED, [(WED, "ANNUAL GENERAL MEETING")])
+    update(lake, [2015])
+    assert [day for day, _ in purposes(lake)] == [D2014, MON, TUE]
+
+
+def test_a_finished_year_read_by_older_rules_is_read_again(lake: R2Storage, monkeypatch: pytest.MonkeyPatch) -> None:
+    with monkeypatch.context() as older:
+        older.setattr(notice_table, "NOTICE_RULES_VERSION", 1)
+        update(lake, [2015])
+    store_pr(lake, D2014, [(D2014, "BONUS 5:1")])
+    update(lake, [2015], LATER_RUN)
+    assert purposes(lake)[0] == (D2014, "BONUS 5:1")
 
 
 def test_an_empty_nse_file_falls_back_to_the_session_before_it(

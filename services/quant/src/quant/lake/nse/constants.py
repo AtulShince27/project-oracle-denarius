@@ -108,6 +108,7 @@ QUARANTINE_FAIL_FRACTION: Final = 0.005
 
 # Clean prices: one Parquet file per year, rebuilt whole from raw/ (plan: Lake layout).
 CLEAN_PRICES_KEY_TEMPLATE: Final = Prefix.CLEAN + "prices/market=IN/year={year}/part.parquet"
+CLEAN_PRICES_GLOB: Final = CLEAN_PRICES_KEY_TEMPLATE.replace("{year}", "*")
 CLEAN_QUARANTINE_KEY_TEMPLATE: Final = Prefix.QUARANTINE + "nse_prices/{run_id}/year={year}.parquet"
 CLEAN_JOB: Final = "nse_clean"
 DATASET_TEMPLATE: Final = "nse_prices_{year}"
@@ -185,3 +186,11 @@ INDEX_LIST_GRACE_DAYS: Final = 7
 INDEX_UNCHECKED_MAX_DAYS: Final = 30
 # How long NSE may list a company we do not: split-offs stay from a few days (TMCV, KWIL) to some weeks.
 INDEX_EXTRA_MAX_DAYS: Final = 60
+
+# Adjusted prices start with NSE's corporate-action files (owner's decision, 2026-12-30).
+ADJUSTED_FROM: Final = PR_START
+
+# Raise it when the rules for reading PR files change: every finished year is then read again.
+NOTICE_RULES_VERSION: Final = 2
+# The same terms again within this many days of a notice NSE dropped early: the action was moved, not repeated.
+ACTION_MOVED_MAX_DAYS: Final = 30

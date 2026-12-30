@@ -37,7 +37,8 @@ THROUGH = b"through"  # schema metadata of the actions file: the newest session 
 _TEXT, _DAY, _NUMBER, _COUNT = pa.string(), pa.date32(), pa.float64(), pa.int32()
 ACTION_SCHEMA = schema_of(
     instrument_id=_TEXT, symbol=_TEXT, ex_date=_DAY, kind=_TEXT, cash=_NUMBER, new=_COUNT, held=_COUNT,
-    face_before=_NUMBER, face_after=_NUMBER, premium=_NUMBER, purpose=_TEXT, possibly_cut=pa.bool_(), source=_TEXT,
+    face_before=_NUMBER, face_after=_NUMBER, premium=_NUMBER, issue_price=_NUMBER,
+    purpose=_TEXT, possibly_cut=pa.bool_(), source=_TEXT,
 )  # fmt: skip
 REVIEW_SCHEMA = schema_of(
     reason=_TEXT, symbol=_TEXT, instrument_id=_TEXT, ex_date=_DAY, record_date=_DAY, purpose=_TEXT, detail=_TEXT

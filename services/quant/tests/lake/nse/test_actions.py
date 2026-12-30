@@ -1,6 +1,6 @@
 """From notices to one row per action: linking to instruments, merging a day's notices, and reviews."""
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -153,3 +153,29 @@ def test_rows_come_out_in_date_order_whatever_the_input_order() -> None:
     later = date(2015, 6, 1)
     notices = [notice("BONUS 1:1", ex=later), notice("DIV - RS 2 PER SH")]
     assert [a.ex_date for a in build_actions(notices, [ALPHA]).actions] == [EX, later]
+
+
+def early(purpose: str, ex: date) -> Notice:
+    """Last listed in the file of the session before its ex-date."""
+    return Notice("ALPHATEST", "EQ", ex, ex, ex - timedelta(days=1), purpose)
+
+
+def test_an_action_moved_to_a_later_date_counts_once_on_that_date() -> None:
+    later = EX + timedelta(days=10)
+    result = build_actions(
+        [early("FVSPLT FRM RS 10 TO RE 1", EX), notice("FV SPLT FRM RS 10 TO RE 1", ex=later)], [ALPHA]
+    )
+    assert [(a.kind, a.ex_date) for a in result.actions] == [(Kind.SPLIT, later)]
+    (review,) = result.reviews
+    assert (review.reason, review.ex_date) == (Reason.MOVED, EX)
+    assert str(later) in review.detail
+
+
+def test_the_same_terms_much_later_or_listed_to_the_end_are_two_actions() -> None:
+    far = EX + timedelta(days=90)
+    assert (
+        len(build_actions([early("DIV - RS 2 PER SH", EX), notice("DIV - RS 2 PER SH", ex=far)], [ALPHA]).actions) == 2
+    )
+    soon = EX + timedelta(days=10)
+    both = [notice("DIV - RS 2 PER SH"), notice("DIV - RS 2 PER SH", ex=soon)]
+    assert len(build_actions(both, [ALPHA]).actions) == 2
