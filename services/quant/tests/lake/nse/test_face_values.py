@@ -54,10 +54,14 @@ def test_older_zips_have_no_such_file_and_bonds_are_skipped() -> None:
     assert read_face_values(pr_zip(HEADER, line("ALPHATEST", "1000.00", "N1")), DAY) == {}
 
 
-@pytest.mark.parametrize("lines", [["Symbol,Something"], [HEADER, line("ALPHATEST", "ten")]])
-def test_a_file_in_another_shape_is_refused(lines: list[str]) -> None:
+def test_a_face_value_that_is_no_number_is_left_out() -> None:
+    data = pr_zip(HEADER, line("ALPHATEST", "-"), line("BETATEST", "2.00"), "short,row")
+    assert read_face_values(data, DAY) == {"BETATEST": 2.0}
+
+
+def test_a_file_in_another_shape_is_refused() -> None:
     with pytest.raises(AppError) as failure:
-        read_face_values(pr_zip(*lines), DAY)
+        read_face_values(pr_zip("Symbol,Something"), DAY)
     assert failure.value.code is ErrorCode.NSE_FORMAT_UNKNOWN
 
 

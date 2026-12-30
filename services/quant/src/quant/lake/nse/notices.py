@@ -50,6 +50,7 @@ class Notice:
     record_date: date | None  # the book closure's first day when NSE gives no record date
     file_day: date  # the session whose PR file it was read from
     purpose: str
+    stood: bool = False  # without an ex-date only: still listed when its record date came
 
 
 def read_notices(data: bytes, day: date) -> list[Notice] | None:

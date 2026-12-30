@@ -8,6 +8,7 @@ itself. That file is in the PR zips from about 2024. What none of them knows is 
 
 import csv
 import io
+import re
 import zipfile
 from collections import defaultdict
 from collections.abc import Callable
@@ -17,13 +18,14 @@ from typing import Final
 
 from quant.constants.errors import ErrorCode
 from quant.errors import AppError
-from quant.lake.nse.actions import Action, ActionResult, ActionReview, Reason
+from quant.lake.nse.action_types import Action, ActionResult, ActionReview, Reason
 from quant.lake.nse.constants import ACTION_SERIES
 from quant.lake.nse.parse import ENCODING, UNREADABLE_ZIP
 from quant.lake.nse.purpose_words import Kind
 
 FaceValue = Callable[[Action], float | None]
 
+NUMBER: Final = re.compile(r"\d+(?:\.\d+)?")
 MEMBER_PREFIX: Final = "mcap"
 SYMBOL, SERIES, FACE = "Symbol", "Series", "Face Value(Rs.)"
 FACE_CHANGES: Final = (Kind.SPLIT, Kind.CONSOLIDATION)
@@ -40,8 +42,10 @@ def read_face_values(data: bytes, day: date) -> dict[str, float]:
         rows = csv.reader(io.StringIO(text))
         header = [name.strip() for name in next(rows, [])]
         symbol, series, face = header.index(SYMBOL), header.index(SERIES), header.index(FACE)
-        return {row[symbol].strip(): float(row[face]) for row in rows if row and row[series].strip() in ACTION_SERIES}
-    except (*UNREADABLE_ZIP, ValueError, IndexError) as err:
+        shares = [row for row in rows if len(row) == len(header) and row[series].strip() in ACTION_SERIES]
+        # One without a readable face value is left out: it matters only for rights, and then goes to review.
+        return {row[symbol].strip(): float(row[face]) for row in shares if NUMBER.fullmatch(row[face].strip())}
+    except (*UNREADABLE_ZIP, ValueError) as err:
         raise AppError(ErrorCode.NSE_FORMAT_UNKNOWN, f"market-cap file of {day}: {err}") from err
 
 

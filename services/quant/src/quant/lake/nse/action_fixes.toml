@@ -2,7 +2,7 @@
 #
 # NSE's daily files are read first. Where they are wrong or silent, an [[action]] states what
 # happened, in place of NSE's notice for that kind of action on that day; a [[no_action]] says
-# nothing did. Either settles the reviews for that ticker and date. Terms by kind:
+# nothing did. Either settles that day's reviews of the ticker, except one naming another kind. Terms by kind:
 #   bonus: new, held                 split, consolidation: face_before, face_after
 #   rights: new, held, issue_price   dividend: cash (the day's total)
 #   demerger, scheme: none, the worth handed out is measured at the open
@@ -94,6 +94,13 @@ events = [
   { symbol = "KRITIKA", ex_date = 2022-08-29, kind = "split" },
 ]
 
+[[no_action]]
+reason = "NSE gave this dividend two ex-dates; BSE has only the later one"
+events = [
+  { symbol = "AXITA", ex_date = 2023-11-13, kind = "dividend" },
+  { symbol = "DIAMINESQ", ex_date = 2025-08-25, kind = "dividend" },
+]
+
 [[action]]
 reason = "Rights whose price NSE left out or cut short: from the letters of offer, company announcements and (ALOKTEXT) NSE's own words"
 events = [
@@ -166,13 +173,14 @@ events = [
 
 # Dividends NSE's daily files left out, cut short or gave no amount for. The amount is the day's total.
 [[action]]
-reason = "BSE's corporate actions list (LAKSHVILAS, SINTEX, LFIC and SHRADHA: NSE's own notice)"
+reason = "BSE's corporate actions list (LAKSHVILAS, SINTEX, LFIC and SHRADHA: NSE's own notice; AVTNPL: NSE printed 5 for 0.50)"
 events = [
   { symbol = "GANDHITUBE", ex_date = 2010-01-28, kind = "dividend", cash = 5.0 },
   { symbol = "EMPEESUG", ex_date = 2010-11-18, kind = "dividend", cash = 0.5 },
   { symbol = "SUNDRMFAST", ex_date = 2011-06-06, kind = "dividend", cash = 0.7 },
   { symbol = "WSTCSTPAPR", ex_date = 2011-07-14, kind = "dividend", cash = 2.0 },
   { symbol = "COROMANDEL", ex_date = 2012-07-13, kind = "dividend", cash = 3.0 },
+  { symbol = "AVTNPL", ex_date = 2012-07-20, kind = "dividend", cash = 0.5 },
   { symbol = "GAMMONIND", ex_date = 2012-09-17, kind = "dividend", cash = 0.2 },
   { symbol = "IPCALAB", ex_date = 2012-11-01, kind = "dividend", cash = 2.0 },
   { symbol = "BIMETAL", ex_date = 2013-06-27, kind = "dividend", cash = 9.0 },

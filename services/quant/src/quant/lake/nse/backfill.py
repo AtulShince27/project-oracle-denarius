@@ -22,7 +22,6 @@ from quant.lake.constants import EXIT_FAILED, EXIT_OK, Market
 from quant.lake.nse.action_table import update_actions
 from quant.lake.nse.benchmark import update_benchmark
 from quant.lake.nse.clean import LAKE_REFUSALS, Fetch, rebuild_year
-from quant.lake.nse.constants import ADJUSTED_FROM
 from quant.lake.nse.index_members import update_members
 from quant.lake.nse.index_series import IndexFetch
 from quant.lake.nse.instrument_table import build_instruments, record_instruments_run
@@ -131,7 +130,7 @@ def rebuild_and_link(
         return combine_exit(prices.exit_code, table)
     pr = collect_pr(days, store, fetch, run_id=run_id)
     actions = rebuild_actions(years, store, run_id=run_id, now=now) if table == EXIT_OK else EXIT_FAILED
-    jumps = check_jumps(years, store, run_id=run_id) if actions == EXIT_OK else EXIT_FAILED
+    jumps = check_jumps(store, run_id=run_id) if actions == EXIT_OK else EXIT_FAILED
     members = rebuild_members(store, fetch, run_id=run_id, now=now) if table == EXIT_OK else EXIT_FAILED
     benchmark = refresh_benchmark(max(days), store, index_fetch, run_id=run_id, now=now)
     return combine_exit(prices.exit_code, table, pr, actions, jumps, members, benchmark)
@@ -176,11 +175,11 @@ def rebuild_actions(years: Sequence[int], store: R2Storage, *, run_id: str, now:
     return EXIT_FAILED if failed else EXIT_OK
 
 
-def check_jumps(years: Sequence[int], store: R2Storage, *, run_id: str) -> int:
+def check_jumps(store: R2Storage, *, run_id: str) -> int:
     """List the price jumps no known action explains; finding some is not a failure, being unable to look is."""
 
     def step() -> None:
-        record_jumps(store, [year for year in years if year >= ADJUSTED_FROM.year], run_id=run_id)
+        record_jumps(store, run_id=run_id)
 
     failed = _attempt(step, LogEvent.NSE_JUMPS_FAILED, f"Run {run_id}: price jumps not checked")
     return EXIT_FAILED if failed else EXIT_OK

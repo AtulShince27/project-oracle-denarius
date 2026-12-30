@@ -4,6 +4,10 @@ NSE's files have left out real splits (2022-2025), and an unadjusted split looks
 any signal. So the adjusted prices themselves are checked (`unexplained_jumps`), and what is left
 goes to clean/corporate_actions/market=IN/jumps.parquet, with a warning for the newest ones.
 A jump can also be real news: the owner decides, and adds the action if there was one.
+
+It sees only what moves a price by more than a fifth: a missing 1:5 bonus or an ordinary dividend
+does not show. Nor does anything missing on the day of a demerger, which the market's own price
+measures. Only a second source (BSE's list, last compared 2026-12-30) can find those.
 """
 
 import tempfile
@@ -18,12 +22,19 @@ from quant.constants.errors import ErrorCode
 from quant.constants.log_events import LogEvent, LogField, Outcome
 from quant.errors import AppError
 from quant.lake.nse.action_fixes import FIXES_FILE
-from quant.lake.nse.constants import ACTIONS_KEY, CLEAN_PRICES_KEY_TEMPLATE, JUMP_WARN_DAYS, JUMPS_KEY
+from quant.lake.nse.constants import (
+    ACTIONS_KEY,
+    ADJUSTED_FROM,
+    CLEAN_PRICES_KEY_TEMPLATE,
+    CLEAN_PRICES_PREFIX,
+    JUMP_WARN_DAYS,
+    JUMPS_KEY,
+)
 from quant.lake.nse.instrument_table import HISTORY_KEY
 from quant.lake.research import SHARES_VIEW, Jump, create_views, unexplained_jumps
 from quant.lake.snapshots import snapshot
 from quant.lake.storage import R2Storage
-from quant.lake.tables import read_rows, schema_of, to_parquet
+from quant.lake.tables import schema_of, to_parquet
 from quant.logs import get_logger
 
 _TEXT, _DAY, _NUMBER = pa.string(), pa.date32(), pa.float64()
@@ -33,43 +44,41 @@ JUMP_SCHEMA = schema_of(
 )  # fmt: skip
 
 
-def record_jumps(store: R2Storage, years: Collection[int], *, run_id: str) -> int:
-    """Check `years`, replace their rows in the table and warn about the newest; how many they have."""
-    if not years or _optional(store, ACTIONS_KEY) is None:
-        get_logger().info(
-            LogEvent.NSE_JUMPS_SKIPPED, msg="No corporate actions for these years: price jumps not checked"
-        )
-        return 0
-    found, latest = _find(store, set(years))
-    rows = sorted([*found, *(j for j in _recorded(store) if j.day.year not in years)], key=lambda j: (j.day, j.symbol))
+def record_jumps(store: R2Storage, *, run_id: str) -> int | None:
+    """Rebuild the table from every year, since a fix or a new rule can change any; None before there are actions."""
+    prices = [key for key, _ in store.list_objects(CLEAN_PRICES_PREFIX) if _from_first_action_year(key)]
+    actions = _optional(store, ACTIONS_KEY)
+    if not prices or actions is None:
+        get_logger().info(LogEvent.NSE_JUMPS_SKIPPED, msg="No corporate actions yet: price jumps not checked")
+        return None
+    found, newest = _find(store, [HISTORY_KEY, *prices], actions)
     snapshot(store, JUMPS_KEY, run_id)
-    store.put_bytes(JUMPS_KEY, to_parquet(rows, JUMP_SCHEMA))
+    store.put_bytes(JUMPS_KEY, to_parquet(found, JUMP_SCHEMA))
     for jump in found:
-        if jump.day >= latest - timedelta(days=JUMP_WARN_DAYS):
+        if jump.day >= newest - timedelta(days=JUMP_WARN_DAYS):
             _warn(jump)
     get_logger().info(
         LogEvent.NSE_JUMPS_SUCCEEDED,
-        msg=f"{len(found)} price jumps in {min(years)}-{max(years)} have no known corporate action",
+        msg=f"{len(found)} price jumps up to {newest} have no known corporate action",
         **{LogField.ROWS: len(found), LogField.OUTCOME: Outcome.SUCCEEDED.value},
     )
     return len(found)
 
 
-def _find(store: R2Storage, years: set[int]) -> tuple[list[Jump], date]:
-    """The jumps of `years` and the newest priced day; the year before is read for the first session's last close."""
+def _from_first_action_year(key: str) -> bool:
+    return key >= CLEAN_PRICES_KEY_TEMPLATE.format(year=ADJUSTED_FROM.year)
+
+
+def _find(store: R2Storage, keys: Collection[str], actions: bytes) -> tuple[list[Jump], date]:
+    """The jumps, and the newest day with a price."""
     with tempfile.TemporaryDirectory() as folder, duckdb.connect() as con:
         root = Path(folder)
-        keys = [HISTORY_KEY, ACTIONS_KEY, *(CLEAN_PRICES_KEY_TEMPLATE.format(year=year) for year in years)]
-        before = CLEAN_PRICES_KEY_TEMPLATE.format(year=min(years) - 1)
-        for key in dict.fromkeys([*keys, before]):
-            data = _optional(store, key) if key == before else store.get_bytes(key)
-            if data is not None:
-                (root / key).parent.mkdir(parents=True, exist_ok=True)
-                (root / key).write_bytes(data)
+        for key in (ACTIONS_KEY, *keys):
+            (root / key).parent.mkdir(parents=True, exist_ok=True)
+            (root / key).write_bytes(actions if key == ACTIONS_KEY else store.get_bytes(key))
         create_views(con, lambda key: str(root / key))
-        jumps = [jump for jump in unexplained_jumps(con) if jump.day.year in years]
-        (newest,) = con.execute(f"SELECT max(date) FROM {SHARES_VIEW}").fetchone() or (date.min,)
-    return jumps, newest
+        (newest,) = con.execute(f"SELECT max(date) FROM {SHARES_VIEW}").fetchone() or (None,)
+        return unexplained_jumps(con), newest or date.min
 
 
 def _optional(store: R2Storage, key: str) -> bytes | None:
@@ -79,10 +88,6 @@ def _optional(store: R2Storage, key: str) -> bytes | None:
         if err.code is ErrorCode.LAKE_NOT_FOUND:
             return None
         raise
-
-
-def _recorded(store: R2Storage) -> list[Jump]:
-    return [] if _optional(store, JUMPS_KEY) is None else [Jump(**row) for row in read_rows(store, JUMPS_KEY)]
 
 
 def _warn(jump: Jump) -> None:

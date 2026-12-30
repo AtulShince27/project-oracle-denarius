@@ -106,8 +106,8 @@ ERROR_CATALOGUE: dict[ErrorCode, ErrorSpec] = {
     ),
     ErrorCode.LAKE_OVERRIDE_INVALID: ErrorSpec(
         HTTPStatus.UNPROCESSABLE_ENTITY,
-        "Instrument override not usable",
-        "An entry in nse/overrides.toml is malformed or does not name exactly one listing. Fix it and rebuild.",
+        "Owner's override not usable",
+        "An entry in one of the owner's override files is malformed or does not fit the lake. Fix it and rebuild.",
     ),
     ErrorCode.NSE_NO_CLEAN_YEARS: ErrorSpec(
         HTTPStatus.CONFLICT,

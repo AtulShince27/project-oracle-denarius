@@ -1,7 +1,6 @@
 """Building clean/corporate_actions/ from the PR files in raw/, and its place in the update."""
 
 import io
-import zipfile
 from collections.abc import Sequence
 from datetime import date
 from typing import Any
@@ -13,8 +12,7 @@ import pytest
 from quant.constants.errors import ErrorCode
 from quant.errors import AppError
 from quant.lake.constants import EXIT_FAILED, EXIT_OK, SIZE_STOP_BYTES
-from quant.lake.nse import action_table, backfill, notice_table
-from quant.lake.nse.action_fixes import parse_action_fixes
+from quant.lake.nse import backfill
 from quant.lake.nse.action_table import ActionTableResult, actions_through, update_actions
 from quant.lake.nse.constants import ACTION_REVIEWS_KEY, ACTIONS_KEY, NOTICES_KEY_TEMPLATE
 from quant.lake.nse.instrument_table import HISTORY_KEY, HISTORY_SCHEMA
@@ -106,45 +104,6 @@ def test_a_finished_year_is_not_read_again(lake: R2Storage) -> None:
     assert purposes(lake)[0] == (D2014, "BONUS 1:1")
 
 
-def test_an_action_nse_drops_only_on_its_ex_date_still_happened(lake: R2Storage) -> None:
-    # In 2022-23 NSE left actions out of the ex-date's own file when the record date was the same day.
-    store_pr(lake, WED, [(date(2015, 3, 12), "BONUS 9:1")])
-    update(lake, [2015])
-    assert (WED, "BONUS 1:2") in purposes(lake)
-
-
-def test_a_dropped_bonus_counts_although_nse_still_lists_the_meeting_that_day(lake: R2Storage) -> None:
-    store_pr(lake, TUE, [(TUE, "DIV - RS 3 PER SH"), (WED, "BONUS 1:2"), (WED, "DIV - RS 7 PER SH")])
-    store_pr(lake, WED, [(WED, "ANNUAL GENERAL MEETING"), (WED, "DIV - RS 6 PER SH")])
-    update(lake, [2015])
-    # The dividend was reworded, so its last wording counts; nothing replaced the bonus.
-    assert sorted(p for day, p in purposes(lake) if day == WED) == ["BONUS 1:2", "DIV - RS 6 PER SH"]
-
-
-def test_an_unclear_notice_on_the_ex_date_is_reviewed_not_replaced_by_older_terms(lake: R2Storage) -> None:
-    store_pr(lake, WED, [(WED, "BONUS 1.5:2")])
-    update(lake, [2015])
-    assert WED not in [day for day, _ in purposes(lake)]
-    assert [row["ex_date"] for row in rows(lake, ACTION_REVIEWS_KEY)] == [TUE, WED]
-
-
-def test_an_action_nse_drops_earlier_was_withdrawn(lake: R2Storage) -> None:
-    store_pr(lake, MON, [(MON, "DIV - RS 2 PER SH"), (WED, "BONUS 7:1")])
-    store_pr(lake, TUE, [(TUE, "DIV - RS 3 PER SH")])
-    store_pr(lake, WED, [(WED, "ANNUAL GENERAL MEETING")])
-    update(lake, [2015])
-    assert [day for day, _ in purposes(lake)] == [D2014, MON, TUE]
-
-
-def test_a_finished_year_read_by_older_rules_is_read_again(lake: R2Storage, monkeypatch: pytest.MonkeyPatch) -> None:
-    with monkeypatch.context() as older:
-        older.setattr(notice_table, "NOTICE_RULES_VERSION", 1)
-        update(lake, [2015])
-    store_pr(lake, D2014, [(D2014, "BONUS 5:1")])
-    update(lake, [2015], LATER_RUN)
-    assert purposes(lake)[0] == (D2014, "BONUS 5:1")
-
-
 def test_an_empty_nse_file_falls_back_to_the_session_before_it(
     lake: R2Storage, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -190,32 +149,6 @@ def test_an_empty_first_file_of_a_year_falls_back_to_the_year_before(lake: R2Sto
     store_pr(lake, MON, None)
     update(lake, [2015])
     assert (MON, "DIV - RS 9 PER SH") in purposes(lake)
-
-
-def test_the_owner_s_fixes_are_applied(lake: R2Storage, monkeypatch: pytest.MonkeyPatch) -> None:
-    event = 'symbol = "ALPHATEST", ex_date = 2015-03-10, kind = "bonus", new = 3, held = 2'
-    fix = f'[[action]]\nreason = "NSE wrote 1.5:1"\nevents = [{{ {event} }}]\n'
-    monkeypatch.setattr(action_table, "load_action_fixes", lambda: parse_action_fixes(fix))
-    result = update(lake, [2015])
-    assert result.reviews == {}
-    (bonus,) = [row for row in rows(lake, ACTIONS_KEY) if (row["ex_date"], row["kind"]) == (TUE, "bonus")]
-    assert (bonus["new"], bonus["held"], bonus["source"]) == (3, 2, "owner")
-
-
-@pytest.mark.parametrize("listed_on", [TUE, MON])
-def test_rights_get_their_price_from_the_newest_or_the_ex_date_s_own_file(lake: R2Storage, listed_on: date) -> None:
-    face = "Trade Date,Symbol,Series,Face Value(Rs.)\n01 JAN 2025,ALPHATEST,EQ, 10.00"
-    for day in (MON, TUE):
-        notices = f"{BC_HEADER}\nEQ,ALPHATEST,Alpha, , , ,{MON:%d/%m/%Y}, , ,RIGHTS 1:4 @ PRM RS 40/-"
-        buffer = io.BytesIO()
-        with zipfile.ZipFile(buffer, "w") as archive:
-            archive.writestr(f"Bc{day:%d%m%y}.csv", notices)
-            if day == listed_on:
-                archive.writestr(f"mcap{day:%d%m%Y}.csv", face)
-        lake.put_bytes(pr_file(day).raw_key, buffer.getvalue())
-    update(lake, [2015])
-    (rights,) = [row for row in rows(lake, ACTIONS_KEY) if row["kind"] == "rights"]
-    assert rights["issue_price"] == 50
 
 
 def test_the_table_knows_which_session_it_reaches(lake: R2Storage) -> None:

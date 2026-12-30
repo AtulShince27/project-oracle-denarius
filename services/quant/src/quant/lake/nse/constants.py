@@ -107,7 +107,8 @@ BIG_MOVE_FRACTION: Final = 0.25
 QUARANTINE_FAIL_FRACTION: Final = 0.005
 
 # Clean prices: one Parquet file per year, rebuilt whole from raw/ (plan: Lake layout).
-CLEAN_PRICES_KEY_TEMPLATE: Final = Prefix.CLEAN + "prices/market=IN/year={year}/part.parquet"
+CLEAN_PRICES_PREFIX: Final = Prefix.CLEAN + "prices/market=IN/"
+CLEAN_PRICES_KEY_TEMPLATE: Final = CLEAN_PRICES_PREFIX + "year={year}/part.parquet"
 CLEAN_PRICES_GLOB: Final = CLEAN_PRICES_KEY_TEMPLATE.replace("{year}", "*")
 CLEAN_QUARANTINE_KEY_TEMPLATE: Final = Prefix.QUARANTINE + "nse_prices/{run_id}/year={year}.parquet"
 CLEAN_JOB: Final = "nse_clean"
@@ -115,7 +116,6 @@ DATASET_TEMPLATE: Final = "nse_prices_{year}"
 INGESTED_AT: Final = "ingested_at"  # every clean row carries source (from the parser) and this
 
 # Instrument tables (task 4b): rebuilt whole from every clean year.
-CLEAN_PRICES_PREFIX: Final = Prefix.CLEAN + "prices/market=IN/"
 INSTRUMENTS_KEY_TEMPLATE: Final = Prefix.CLEAN + "instruments/market=IN/{table}.parquet"
 INSTRUMENTS_JOB: Final = "nse_instruments"
 INSTRUMENTS_DATASET: Final = "nse_instruments"
@@ -195,6 +195,7 @@ ADJUSTED_FROM: Final = PR_START
 NOTICE_RULES_VERSION: Final = 2
 # The same terms again within this many days of a notice NSE dropped early: the action was moved, not repeated.
 ACTION_MOVED_MAX_DAYS: Final = 30
+ACTION_REPEATED_MAX_DAYS: Final = 7  # the same dividend twice this close together is looked at
 
 # Adjusted prices (lake/research.py), checked on every price from 2010 to 2026 (2026-12-30).
 ENTITLEMENT_SYMBOL: Final = r"-RE\d*$"  # ALPHA-RE, ALPHA-RE1: the right to buy new shares, traded for some days

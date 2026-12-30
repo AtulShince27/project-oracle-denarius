@@ -12,7 +12,7 @@ have changed. `PrDays.through` stops before the first gap, so the update keeps t
 import io
 from bisect import bisect_right
 from collections.abc import Callable, Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from itertools import pairwise
 
@@ -40,7 +40,9 @@ Calendar = Callable[[date, date], list[date]]
 FILES = b"pr_files"  # schema metadata of a year's notices: how many PR files they were read from
 RULES = b"rules"  # and the version of the rules that read them
 _TEXT, _DAY = pa.string(), pa.date32()
-NOTICE_SCHEMA = schema_of(symbol=_TEXT, series=_TEXT, ex_date=_DAY, record_date=_DAY, file_day=_DAY, purpose=_TEXT)
+NOTICE_SCHEMA = schema_of(
+    symbol=_TEXT, series=_TEXT, ex_date=_DAY, record_date=_DAY, file_day=_DAY, purpose=_TEXT, stood=pa.bool_()
+)
 
 
 @dataclass(frozen=True)
@@ -119,7 +121,9 @@ def _read_year(store: R2Storage, days: PrDays, year: int) -> list[Notice]:
         if day.year == year:
             for item in due(notices, day, following[day]):
                 if item.ex_date is None:
-                    undated.setdefault((item.symbol, item.series, item.record_date, item.purpose), item)
+                    key = (item.symbol, item.series, item.record_date, item.purpose)
+                    stood = item.record_date is not None and following[day] >= item.record_date
+                    undated[key] = replace(undated.get(key, item), stood=stood)
                 else:
                     dated.append(item)
             if last and last[0] == preceding.get(day):

@@ -3,12 +3,13 @@
 Each entry gives a reason and the events it covers. An [[action]] event states what happened to
 one share on one date, in place of whatever NSE's notices gave for that kind of action. A
 [[no_action]] event says nothing (or nothing of one kind) happened to the price. Either settles
-the reviews for that ticker and date.
+that day's reviews of the ticker, except one that names another kind of action.
 The file holds decisions and published terms, not market data, so it lives in git. Anything
 not exactly right is refused, and so is a [[no_action]] with nothing left to act on.
 """
 
 import tomllib
+from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -17,9 +18,9 @@ from typing import Any, Final
 
 from quant.constants.errors import ErrorCode
 from quant.errors import AppError
-from quant.lake.nse.actions import Action, ActionResult
+from quant.lake.nse.action_types import Action, ActionResult, ActionReview
 from quant.lake.nse.identity import Tickers
-from quant.lake.nse.purpose_words import Kind
+from quant.lake.nse.purpose_words import BONUS_WORD, CONSOLIDATION, FACE_WORD, RIGHTS_WORD, Kind
 
 FIXES_FILE: Final = "action_fixes.toml"
 OWNER: Final = "owner"
@@ -38,6 +39,14 @@ TERMS: Final[dict[Kind, frozenset[str]]] = {
     Kind.SCHEME: frozenset(),
     Kind.CAPITAL_REDUCTION: frozenset(),
 }
+MEASURED: Final = frozenset({Kind.DEMERGER, Kind.SCHEME, Kind.CAPITAL_REDUCTION})
+# A fix of another kind does not settle a review that names one of these.
+NAMED: Final = (
+    (BONUS_WORD, frozenset({Kind.BONUS})),
+    (RIGHTS_WORD, frozenset({Kind.RIGHTS})),
+    (FACE_WORD, frozenset({Kind.SPLIT, Kind.CONSOLIDATION})),
+    (CONSOLIDATION, frozenset({Kind.SPLIT, Kind.CONSOLIDATION})),
+)
 WHOLE_NUMBERS: Final = frozenset({"new", "held"})
 
 
@@ -155,19 +164,36 @@ def load_action_fixes() -> list[ActionFix]:
 
 def apply_fixes(result: ActionResult, fixes: Sequence[ActionFix], tickers: Tickers) -> None:
     """Change `result` to what the owner's fixes say happened."""
+    fixed: dict[tuple[str, date | None], set[Kind | None]] = defaultdict(set)
+    for fix in fixes:
+        fixed[(fix.symbol, fix.ex_date)].add(fix.kind)
+    settled = [item for item in result.reviews if _settles(item, fixed.get(_day_of(item), set()))]
+    result.reviews[:] = [item for item in result.reviews if item not in settled]
+    days_settled = {_day_of(item) for item in settled}
     for fix in fixes:
         instrument = tickers.on(fix.symbol, fix.traded_on)
         if instrument is None:
             raise _invalid(f"{fix.where}: no single company traded as {fix.symbol} around {fix.traded_on}")
-        before = len(result.actions) + len(result.reviews)
-        day = (fix.symbol, fix.ex_date)
-        result.reviews[:] = [item for item in result.reviews if (item.symbol, item.ex_date or item.record_date) != day]
-        if fix.kind:
-            replaced = (instrument, fix.ex_date, fix.kind)
-            result.actions[:] = [a for a in result.actions if (a.instrument_id, a.ex_date, a.kind) != replaced]
+        before = len(result.actions)
+        result.actions[:] = [
+            item
+            for item in result.actions
+            if (item.instrument_id, item.ex_date) != (instrument, fix.ex_date) or fix.kind not in (None, item.kind)
+        ]
         if fix.happened and fix.kind:
             result.actions.append(
                 Action(instrument, fix.symbol, fix.ex_date, fix.kind, purpose=fix.reason, source=OWNER, **fix.terms)
             )
-        elif len(result.actions) + len(result.reviews) == before:
+        elif len(result.actions) == before and (fix.symbol, fix.ex_date) not in days_settled:
             raise _invalid(f"{fix.where}: there is nothing to remove or settle; delete the event")
+
+
+def _day_of(item: ActionReview) -> tuple[str, date | None]:
+    return item.symbol, item.ex_date or item.record_date
+
+
+def _settles(item: ActionReview, kinds: set[Kind | None]) -> bool:
+    """Whether fixes of `kinds` answer the review: all it names by word, or an event measured by the market."""
+    if not kinds or None in kinds or kinds & MEASURED:
+        return bool(kinds)
+    return all(kinds & answers for word, answers in NAMED if word.search(item.purpose))

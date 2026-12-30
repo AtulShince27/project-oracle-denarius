@@ -1,81 +1,16 @@
 """Adjusted prices: made-up companies whose right answers can be worked out by hand."""
 
-from collections.abc import Iterator, Sequence
-from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
-import duckdb
-import pyarrow as pa
-import pyarrow.parquet as pq
 import pytest
 
-from quant.lake.nse.action_table import ACTION_SCHEMA
-from quant.lake.nse.constants import ACTIONS_KEY
-from quant.lake.nse.instrument_table import HISTORY_KEY, HISTORY_SCHEMA
-from quant.lake.nse.parse import PRICE_SCHEMA
-from quant.lake.research import Jump, create_views, unexplained_jumps
-
-D = [date(2015, 3, day) for day in (2, 3, 4, 5, 9, 10)]  # six sessions, a long weekend in the middle
-
-
-class Lake:
-    """Writes the three lake tables to a folder and opens the views over them."""
-
-    def __init__(self, root: Path) -> None:
-        self.root = root
-        self.prices: list[dict[str, Any]] = []
-        self.actions: list[dict[str, Any]] = []
-        self.history: list[dict[str, Any]] = []
-        self.jumps: list[Jump] = []
-
-    def company(self, instrument: str, symbol: str, closes: Sequence[float | None], **more: Any) -> None:
-        """A company on ticker `symbol` with these closes on D; None = did not trade."""
-        self.listed(instrument, symbol, D[0], D[-1], series=more.pop("listed_series", None))
-        for day, close in zip(D, closes, strict=False):
-            if close is not None:
-                self.trade(symbol, day, close, **more)
-
-    def listed(self, instrument: str, symbol: str, first: date, last: date, series: str | None = None) -> None:
-        self.history.append(
-            dict(instrument_id=instrument, symbol=symbol, isin=None, valid_from=first, valid_to=last, series=series)
-        )
-
-    def trade(
-        self, symbol: str, day: date, close: float, *, series: str = "EQ", volume: int = 100, first: float | None = None
-    ) -> None:
-        """One day's trading; `first` is the opening price when it differs from the close."""
-        prices = dict(open=first or close, high=close, low=close, close=close, last=close, prev_close=close)
-        self.prices.append(dict(date=day, symbol=symbol, series=series, volume=volume, **prices))
-
-    def action(self, kind: str, ex: date, *, instrument: str = "IN-A", **terms: Any) -> None:
-        self.actions.append(dict(instrument_id=instrument, symbol="", ex_date=ex, kind=kind, **terms))
-
-    def _write(self, key: str, rows: list[dict[str, Any]], schema: pa.Schema) -> None:
-        path = self.root / key
-        path.parent.mkdir(parents=True, exist_ok=True)
-        pq.write_table(pa.Table.from_pylist(rows, schema=schema), path)
-
-    def rows(self, instrument: str = "IN-A") -> list[dict[str, Any]]:
-        self._write("clean/prices/market=IN/year=2015/part.parquet", self.prices, PRICE_SCHEMA)
-        self._write(ACTIONS_KEY, self.actions, ACTION_SCHEMA)
-        self._write(HISTORY_KEY, self.history, HISTORY_SCHEMA)
-        with duckdb.connect() as con:
-            create_views(con, lambda key: str(self.root / key))
-            found = con.execute("SELECT * FROM in_prices WHERE instrument_id = ? ORDER BY date", [instrument])
-            names = [column[0] for column in found.description or []]
-            rows = [dict(zip(names, row, strict=True)) for row in found.fetchall()]
-            self.jumps = unexplained_jumps(con)
-            return rows
+from tests.lake.research_lake import D, Lake, column
 
 
 @pytest.fixture
-def lake(tmp_path: Path) -> Iterator[Lake]:
-    yield Lake(tmp_path)
-
-
-def column(rows: list[dict[str, Any]], name: str) -> list[float]:
-    return [pytest.approx(row[name], abs=1e-9) if row[name] is not None else None for row in rows]
+def lake(tmp_path: Path) -> Lake:
+    return Lake(tmp_path)
 
 
 def test_without_actions_adjusted_prices_are_the_prices(lake: Lake) -> None:
@@ -230,91 +165,18 @@ def test_bonds_and_rights_entitlements_are_not_shares(lake: Lake) -> None:
     assert len(lake.rows("IN-SM")) == 2
 
 
-@pytest.mark.parametrize("kind", ["demerger", "scheme"])
-def test_a_demerger_is_measured_at_the_open_where_nse_finds_the_new_price(lake: Lake, kind: str) -> None:
-    lake.company("IN-A", "ALPHA", [100])
-    lake.trade("ALPHA", D[1], 63, first=60)
-    lake.action(kind, D[1])
-    rows = lake.rows()
-    assert column(rows, "ret") == [None, 0.05]  # 60 to 63; the 40 went to shareholders as new shares
-    assert column(rows, "adj_close") == [60, 63]
-    assert column(rows, "adj_volume") == [100, 100]  # the number of shares did not change
+def test_a_ticker_shared_by_two_isins_on_one_day_goes_to_each_company_s_own(lake: Lake) -> None:
+    lake.listed("IN-A", "ALPHA", D[0], D[1], isin="INE000A01011")
+    lake.listed("IN-B", "ALPHA", D[0], D[1], isin="INE000B01019")
+    lake.trade("ALPHA", D[0], 100, isin="INE000A01011")
+    lake.trade("ALPHA", D[1], 50, isin="INE000B01019")
+    assert [column(lake.rows(company), "close") for company in ("IN-A", "IN-B")] == [[100], [50]]
 
 
-def test_a_demerger_still_finding_its_price_after_the_open_is_measured_at_the_close(lake: Lake) -> None:
-    lake.company("IN-A", "ALPHA", [100])
-    lake.trade("ALPHA", D[1], 20, first=90)
-    lake.action("demerger", D[1])
+def test_a_new_isin_after_a_split_is_the_same_company(lake: Lake) -> None:
+    lake.listed("IN-A", "ALPHA", D[0], D[0], isin="INE000A01011")
+    lake.listed("IN-A", "ALPHA", D[1], D[1], isin="INE000A01029")
+    lake.trade("ALPHA", D[0], 100, isin="INE000A01011")
+    lake.trade("ALPHA", D[1], 50, isin="INE000A01029")
+    lake.action("split", D[1], face_before=2.0, face_after=1.0)
     assert column(lake.rows(), "ret") == [None, 0]
-
-
-def test_a_demerger_that_opens_higher_changes_nothing(lake: Lake) -> None:
-    lake.company("IN-A", "ALPHA", [100, 103])
-    lake.action("scheme", D[1])
-    assert column(lake.rows(), "ret") == [None, 0.03]
-
-
-def test_a_dividend_on_a_demerger_s_day_is_not_counted_twice(lake: Lake) -> None:
-    lake.company("IN-A", "ALPHA", [100, 60])
-    lake.action("demerger", D[1])
-    lake.action("dividend", D[1], cash=5.0)
-    assert column(lake.rows(), "total_ret") == [None, 0]
-
-
-def test_rights_entitlements_are_left_out(lake: Lake) -> None:
-    lake.company("IN-RE", "ALPHA-RE", [10, 12], series="BE")
-    lake.company("IN-RE1", "ALPHA-RE1", [10, 12], series="BE")
-    lake.company("IN-A", "ALPHA", [10])
-    assert (lake.rows("IN-RE"), lake.rows("IN-RE1")) == ([], [])
-
-
-def test_a_company_back_after_a_long_absence_starts_afresh(lake: Lake) -> None:
-    back = D[-1] + timedelta(days=200)
-    lake.listed("IN-A", "ALPHA", D[0], back)
-    lake.trade("ALPHA", D[0], 100)
-    lake.trade("ALPHA", D[1], 110)
-    lake.trade("ALPHA", back, 900)
-    rows = lake.rows()
-    assert column(rows, "ret") == [None, 0.1, None]
-    assert column(rows, "total_ret") == [None, 0.1, None]
-    assert [row["spell"] for row in rows] == [0, 0, 1]
-    assert lake.jumps == []
-
-
-def test_a_jump_at_the_open_that_stays_and_has_no_action_is_reported(lake: Lake) -> None:
-    lake.company("IN-A", "ALPHA", [100, 50])
-    lake.rows()
-    assert lake.jumps == [Jump("IN-A", "ALPHA", D[1], D[0], 100, 50, 50, None)]
-    lake.action("bonus", D[1], new=1, held=1)
-    lake.rows()
-    assert lake.jumps == []
-
-
-def test_an_action_on_the_wrong_day_is_reported_twice(lake: Lake) -> None:
-    lake.company("IN-A", "ALPHA", [100, 100, 20])
-    lake.action("split", D[1], face_before=10.0, face_after=2.0)
-    lake.rows()
-    assert [(jump.day, jump.kinds) for jump in lake.jumps] == [(D[1], "split"), (D[2], None)]
-
-
-@pytest.mark.parametrize(
-    ("before", "first", "close"),
-    [
-        (100, 98, 45),  # a crash during the day
-        (100, 70, 99),  # one odd trade at the open
-        (100, 80, 80),  # NSE's widest daily band
-        (0.10, 0.05, 0.05),  # one tick
-    ],
-)
-def test_market_moves_are_not_reported(lake: Lake, before: float, first: float, close: float) -> None:
-    lake.company("IN-A", "ALPHA", [before])
-    lake.trade("ALPHA", D[1], close, first=first)
-    lake.rows()
-    assert lake.jumps == []
-
-
-def test_a_special_dividend_explains_its_own_fall(lake: Lake) -> None:
-    lake.company("IN-A", "ALPHA", [100, 40])
-    lake.action("dividend", D[1], cash=60.0)
-    lake.rows()
-    assert lake.jumps == []

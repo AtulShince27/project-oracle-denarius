@@ -63,6 +63,19 @@ def test_no_action_removes_one_that_did_not_happen_or_settles_a_review() -> None
     assert fixed(file(any_kind, section="no_action"), "SCH OF AGMT-BONUS DEB 6:1").reviews == []
 
 
+def test_no_action_without_a_kind_removes_everything_that_day() -> None:
+    text = file(EVENT.partition(", kind")[0], section="no_action")
+    result = fixed(text, "BONUS 1:1", "DIV - RS 2 PER SH", "RIGHTS 1:4")
+    assert (result.actions, result.reviews) == ([], [])
+
+
+def test_a_fix_leaves_the_review_of_another_kind_open() -> None:
+    dividend = 'symbol = "ALPHATEST", ex_date = 2015-03-09, kind = "dividend", cash = 2.0'
+    result = fixed(file(dividend), "BONUS 1.5:1", "DIVIDEND")
+    assert [review.purpose for review in result.reviews] == ["BONUS 1.5:1"]
+    assert fixed(file(EVENT, dividend), "BONUS 1.5:1", "DIVIDEND").reviews == []
+
+
 @pytest.mark.parametrize("kind", ["scheme", "demerger", "capital_reduction"])
 def test_events_measured_by_the_market_need_no_terms(kind: str) -> None:
     event = f'symbol = "ALPHATEST", ex_date = 2015-03-09, kind = "{kind}"'
