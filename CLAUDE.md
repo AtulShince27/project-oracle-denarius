@@ -20,6 +20,7 @@ pnpm workspace (`apps/*`, `packages/*`), all `@ft/*`. Source-only ESM packages (
 - `packages/constants` (`@ft/constants`): **global constants** shared by api and web: time, market (ranges, benchmarks, labels), signal weights/thresholds/labels, indicator periods, math.
 - `packages/types` (`@ft/types`): shared contracts, incl. `ProblemDetails`.
 - `infra/docker-compose.yml`: SonarQube (+ its Postgres). Later: TimescaleDB, Redis.
+- `infra/cloudflare/nse-trigger` (`@ft/nse-trigger`): Cloudflare Worker whose Cron Triggers start `nse-update.yml` on the minute (GitHub's schedule is the backup). Deployed from the Mac with `wrangler`; see its README.
 - `apps/api/_legacy/`: original logging demo, not loaded.
 
 ## Commands (repo root)

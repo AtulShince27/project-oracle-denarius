@@ -2,7 +2,8 @@
 
 The backfill fetches only the calendar's sessions, so a trading day the calendar wrongly
 marks as a holiday (NSE moved Muharram 2013 at two days' notice) is skipped with no error.
-This asks NSE for the file of every weekday holiday in a range. A 404 confirms the holiday;
+This asks NSE for the file of every holiday and weekend day in a range: NSE also trades on
+some Saturdays and Sundays (budget days, disaster-recovery tests), which the library misses. A 404 confirms the holiday;
 a file means a missed trading day, to add to SESSIONS_ADDED. Known Muhurat sessions
 (MUHURAT_SESSIONS) have a file but are left out of the lake on purpose, so they are not
 asked about. Writes nothing; needs no lake key.
@@ -15,7 +16,7 @@ from datetime import date, timedelta
 from quant.constants.errors import ErrorCode
 from quant.constants.log_events import LogEvent, LogField
 from quant.errors import AppError
-from quant.lake.calendars import WEEKEND_START, sessions_between
+from quant.lake.calendars import sessions_between
 from quant.lake.constants import MUHURAT_SESSIONS, Market
 from quant.lake.nse.urls import bhavcopy_file
 from quant.logs import get_logger
@@ -33,11 +34,11 @@ class HolidayCheck:
 
 
 def calendar_holidays(market: Market, first: date, last: date) -> list[date]:
-    """Weekdays from `first` to `last` that the (corrected) calendar has no session for."""
+    """Days from `first` to `last`, weekends included, that the (corrected) calendar has no session for."""
     sessions = set(sessions_between(market, first, last))
     days = (first + ONE_DAY * offset for offset in range((last - first).days + 1))
     skip = sessions | MUHURAT_SESSIONS[market]
-    return [day for day in days if day.weekday() < WEEKEND_START and day not in skip]
+    return [day for day in days if day not in skip]
 
 
 def check_known_holidays(market: Market, first: date, last: date, fetch: Fetch) -> HolidayCheck:

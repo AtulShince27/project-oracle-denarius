@@ -8,13 +8,21 @@ from quant.constants.errors import ErrorCode
 from quant.constants.log_events import LogEvent, LogField
 from quant.errors import AppError
 from quant.lake.nse.download import require_zip
-from quant.lake.nse.urls import BhavcopyFile
 from quant.logs import get_logger
 
 
 class RawStore(Protocol):
     def put_bytes(self, key: str, data: bytes, *, overwrite: bool = True) -> None: ...
     def get_bytes(self, key: str) -> bytes: ...
+
+
+class RawFile(Protocol):
+    """Any NSE file kept in raw/: where it came from and where it is stored."""
+
+    @property
+    def url(self) -> str: ...
+    @property
+    def raw_key(self) -> str: ...
 
 
 @dataclass(frozen=True)
@@ -30,7 +38,7 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def store_raw(store: RawStore, file: BhavcopyFile, data: bytes) -> RawRecord:
+def store_raw(store: RawStore, file: RawFile, data: bytes) -> RawRecord:
     """Write `data` to the file's raw key, never overwriting.
 
     Storing the same bytes again is a no-op, so re-running a day changes nothing.

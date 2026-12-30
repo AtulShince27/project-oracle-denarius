@@ -1,0 +1,21 @@
+{
+  "name": "@ft/nse-trigger",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Worker that starts the NSE clean update on GitHub at exact times.",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "test:coverage": "vitest run --coverage",
+    "deploy": "wrangler deploy",
+    "tail": "wrangler tail"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261227.1",
+    "@vitest/coverage-v8": "^5.1.2",
+    "typescript": "~5.9.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.177.0"
+  }
+}

@@ -30,10 +30,14 @@ CHANGES = b"NAME OF THE COMPANY,OLD SYMBOL,NEW SYMBOL,EFFECTIVE DATE\nA,X,Y,10-M
 
 
 def with_changes(fetch: Fetch) -> Fetch:
-    """Backfill and update also rebuild the instrument table, which needs NSE's symbol-change list."""
+    """Backfill and update also rebuild the instrument table, which needs NSE's symbol-change list..."""
     from quant.lake.nse.constants import SYMBOL_CHANGES_URL
+    from quant.lake.nse.urls import pr_file
+    from tests.lake.nse.test_pr_files import pr_zip
 
     fetch.files[SYMBOL_CHANGES_URL] = CHANGES
+    for day in (D2015, D2016):  # ...and from 2010 they keep each session's PR file
+        fetch.files[pr_file(day).url] = pr_zip(day)
     return fetch
 
 

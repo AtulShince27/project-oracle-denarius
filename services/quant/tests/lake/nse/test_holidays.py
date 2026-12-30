@@ -36,9 +36,17 @@ class Fetch:
         raise AppError(ErrorCode.NSE_FILE_MISSING)
 
 
-def test_the_holidays_are_the_weekdays_the_calendar_has_no_session_for() -> None:
+def test_the_holidays_are_the_days_the_calendar_has_no_session_for_weekends_included() -> None:
     days = calendar_holidays(Market.INDIA, date(2013, 11, 1), date(2013, 11, 30))
-    assert days == [DIWALI_2013, MUHARRAM_2013]  # 14 November is a session after the correction
+    weekends = [date(2013, 11, d) for d in (2, 9, 10, 16, 17, 23, 24, 30)]  # 3 November was Muhurat
+    # 14 November is a session after the correction
+    assert days == sorted([*weekends, DIWALI_2013, MUHARRAM_2013])
+
+
+def test_a_saturday_with_an_nse_file_is_reported_as_a_missed_trading_day() -> None:
+    saturday = date(2013, 6, 8)
+    result = check_holidays(calendar_holidays(Market.INDIA, date(2013, 6, 1), date(2013, 6, 30)), Fetch({saturday}))
+    assert result.trading_days == [saturday]
 
 
 def test_a_holiday_with_no_nse_file_passes(capsys: pytest.CaptureFixture[str]) -> None:
@@ -92,9 +100,9 @@ def test_cli_stops_at_the_latest_session() -> None:
     main(
         ["nse-holidays", "--from-year", "2013", "--to-year", "2013"],
         fetch_factory=lambda: nullcontext(fetch),
-        latest_session=lambda: date(2013, 11, 10),
+        latest_session=lambda: date(2013, 11, 8),  # a Friday: the weekend after it is not asked about
     )
-    assert max(fetch.asked) < date(2013, 11, 10)
+    assert max(fetch.asked) < date(2013, 11, 8)
 
 
 def test_a_known_muhurat_session_is_left_out_without_asking_nse(capsys: pytest.CaptureFixture[str]) -> None:

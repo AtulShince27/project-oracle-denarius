@@ -19,6 +19,16 @@ CM_NAME_TEMPLATE: Final = "cm{dd}{mon}{yyyy}bhav.csv.zip"
 UDIFF_URL_TEMPLATE: Final = ARCHIVE_HOST + "/content/cm/{name}"
 UDIFF_NAME_TEMPLATE: Final = "BhavCopy_NSE_CM_0_0_0_{yyyymmdd}_F_0000.csv.zip"
 
+# The daily PR zip: about 24 files, among them the day's corporate actions (the Bc file).
+# NSE serves none before 2010-01-04 at either address (m3 probe from the Mac, 2026-12-13).
+# Kept whole in raw/ (owner's decision, 2026-12-14); which members are worth keeping is
+# reviewed in a later phase.
+PR_START: Final = date(2010, 1, 4)
+PR_URL_TEMPLATE: Final = ARCHIVE_HOST + "/archives/equities/bhavcopy/pr/{name}"
+PR_NAME_TEMPLATE: Final = "PR{ddmmyy}.zip"
+PR_RAW_KEY_TEMPLATE: Final = Prefix.RAW + "nse/pr/{yyyy}/{mm}/{name}"
+PR_RAW_YEAR_PREFIX: Final = Prefix.RAW + "nse/pr/{yyyy}/"
+
 # Spelled out, not taken from %b, so the machine's locale can never change a URL.
 MONTH_ABBREVIATIONS: Final = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
 
