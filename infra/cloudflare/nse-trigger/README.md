@@ -1,0 +1,32 @@
+# NSE trigger (Cloudflare Worker)
+
+Starts the **NSE clean update** workflow (`.github/workflows/nse-update.yml`) on GitHub at exact times. GitHub's own schedule is best effort and has started runs hours late; Cloudflare's Cron Triggers fire on the minute. GitHub's schedule stays as a backup (owner's decision, 2026-12-30).
+
+| Cron (UTC) | IST | Run | What the workflow does |
+|---|---|---|---|
+| `30 14 * * 1-5` | 20:00 weekdays | `evening` | `lake nse-update --if-published`: a file NSE has not posted yet only warns |
+| `30 17 * * 1-5` | 23:00 weekdays | `late` | `lake nse-update`: a missing file fails the run |
+| `40 3 1 * *` | 09:10 on the 1st | `holidays` | `lake nse-holidays` |
+
+The schedule lives in `wrangler.json` and `src/constants.ts` (`CRON_RUNS`); a test fails if they differ.
+
+## How it works
+
+At each cron the Worker calls GitHub's [create a workflow dispatch event](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event) API for `nse-update.yml` on `main`, with the input `run`. It tries three times (waiting 2 s, then 4 s) when GitHub is down or rate-limits, and stops at once on an error a retry cannot fix (a bad token, a wrong workflow name). Every attempt logs one JSON line (`trigger.dispatch.succeeded`, `.retrying`, `.failed`, with the run, status and error code); a failure also marks the invocation failed in Cloudflare's dashboard. The token is never logged.
+
+## One-time setup (owner, on the Mac)
+
+1. **Create the GitHub token**: GitHub → Settings → Developer settings → Fine-grained personal access tokens → Generate new token.
+   - Repository access: *Only select repositories* → `project-oracle-denarius`.
+   - Permissions: *Actions: Read and write* (GitHub adds *Metadata: Read-only* itself). Nothing else.
+   - Expiration: 1 year. Use a new token for this repository; don't share one with other projects.
+2. **Sign in to Cloudflare**: from this folder, `pnpm exec wrangler login` (opens the browser).
+3. **Store the token as a secret**: `pnpm exec wrangler secret put GITHUB_DISPATCH_TOKEN`, then paste the token when asked. It goes straight to Cloudflare; it is never written to a file or to git.
+4. **Deploy**: `pnpm deploy`.
+5. **Check**: Cloudflare dashboard → Workers → `oracle-denarius-nse-trigger` → Settings → Trigger events lists the three crons. Watch a run live with `pnpm tail`.
+
+To test by hand without waiting for a cron: `pnpm exec wrangler dev --test-scheduled`, then open `http://localhost:8787/__scheduled?cron=30+17+*+*+1-5` (this really starts a `late` run on GitHub, which is harmless: it exits as "nothing new" if the lake is current).
+
+## Rotating the token
+
+The token expires after a year. Create a new one as in step 1, run step 3 again (it replaces the old secret), and delete the old token on GitHub. If the token ever leaks, do the same at once.
