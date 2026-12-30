@@ -1,8 +1,8 @@
 """The gate in front of the scheduled `lake nse-update`.
 
 The weekday schedule runs twice (20:00 and 23:00 IST) and on holidays too, so most runs
-have nothing to do: if the clean year, the instruments table and the Nifty 50 benchmark all
-reach the latest session, and its PR file is in raw/, the run says so and stops. A run whose
+have nothing to do: if the clean year, the instruments table, the corporate actions and the
+Nifty 50 benchmark all reach the latest session, the run says so and stops. A run whose
 later steps failed is retried by the next one, because one of those is then behind. When only
 the benchmark is behind (its site posts later than NSE), only that is refreshed.
 
@@ -21,6 +21,7 @@ import pyarrow.parquet as pq
 from quant.constants.errors import ErrorCode
 from quant.constants.log_events import LogEvent, LogField
 from quant.errors import AppError
+from quant.lake.nse.action_table import actions_through
 from quant.lake.nse.clean import Fetch, clean_key
 from quant.lake.nse.constants import BENCHMARK_KEY, PR_START
 from quant.lake.nse.instrument_table import INSTRUMENTS_KEY
@@ -46,7 +47,7 @@ def check_latest(store: R2Storage, fetch: Fetch, latest: date, *, if_published: 
     if (
         _covers(store, clean_key(latest.year), DATE, latest)
         and _covers(store, INSTRUMENTS_KEY, LAST_DATE, latest)
-        and (latest < PR_START or _stored(store, pr_file(latest).raw_key))
+        and (latest < PR_START or _actions_current(store, latest))
     ):
         if not _covers(store, BENCHMARK_KEY, DATE, latest):
             get_logger().info(
@@ -79,6 +80,12 @@ def _covers(store: R2Storage, key: str, column: str, day: date) -> bool:
         return False
     newest = pc.max(pq.read_table(io.BytesIO(data), columns=[column])[column]).as_py()
     return isinstance(newest, date) and newest >= day
+
+
+def _actions_current(store: R2Storage, latest: date) -> bool:
+    """The latest PR file is in raw/ and its corporate actions are in the clean tables."""
+    through = actions_through(store) if _stored(store, pr_file(latest).raw_key) else None
+    return through is not None and through >= latest
 
 
 def _stored(store: R2Storage, key: str) -> bool:

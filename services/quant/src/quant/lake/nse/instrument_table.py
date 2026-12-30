@@ -11,7 +11,7 @@ caller (nse/backfill.py) logs it once and records the failed run.
 import io
 from collections import Counter
 from collections.abc import Callable, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
@@ -37,6 +37,7 @@ from quant.lake.nse.symbol_changes import load_symbol_changes
 from quant.lake.runs import RunRecord, record_run
 from quant.lake.snapshots import snapshot
 from quant.lake.storage import R2Storage
+from quant.lake.tables import to_parquet
 from quant.logs import get_logger
 
 Fetch = Callable[[str], bytes]
@@ -76,13 +77,6 @@ def _clean_years(store: R2Storage) -> list[pa.Table]:
     return [pq.read_table(io.BytesIO(store.get_bytes(key)), columns=IDENTITY_COLUMNS) for key in keys]
 
 
-def _parquet(rows: Sequence[object], schema: pa.Schema) -> bytes:
-    buffer = io.BytesIO()
-    records = [asdict(row) for row in rows]  # type: ignore[call-overload]  # rows are dataclass instances
-    pq.write_table(pa.Table.from_pylist(records, schema=schema), buffer)
-    return buffer.getvalue()
-
-
 def _write(store: R2Storage, result: LinkResult, run_id: str) -> None:
     """Snapshot all three tables before replacing any, so a restore always has a matching set."""
     tables: dict[str, tuple[Sequence[object], pa.Schema]] = {
@@ -95,7 +89,7 @@ def _write(store: R2Storage, result: LinkResult, run_id: str) -> None:
     written: list[str] = []
     try:
         for key, (rows, schema) in tables.items():
-            store.put_bytes(key, _parquet(rows, schema))
+            store.put_bytes(key, to_parquet(rows, schema))
             written.append(key)
     except AppError as err:
         raise AppError(
