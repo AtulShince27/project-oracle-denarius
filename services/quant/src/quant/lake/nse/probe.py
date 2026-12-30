@@ -8,12 +8,13 @@ from typing import Any
 from quant.constants.log_events import LogEvent, LogField
 from quant.errors import AppError
 from quant.lake.constants import EXIT_FAILED, EXIT_OK
-from quant.lake.nse.constants import PROBE_DEFAULT_DAYS
+from quant.lake.nse.constants import INDEX_NAME, PROBE_DEFAULT_DAYS, PROBE_INDEX_SPAN
+from quant.lake.nse.index_series import IndexFetch, Series, parse_series
 from quant.lake.nse.parse import parse_bhavcopy
 from quant.lake.nse.urls import BhavcopyFile, bhavcopy_file
 from quant.logs import get_logger
 
-__all__ = ["PROBE_DEFAULT_DAYS", "Fetch", "probe"]
+__all__ = ["PROBE_DEFAULT_DAYS", "Fetch", "probe", "probe_index"]
 
 Fetch = Callable[[str], bytes]
 
@@ -47,4 +48,22 @@ def probe(days: Iterable[date], fetch: Fetch, *, parse: bool = False) -> int:
             )
             continue
         get_logger().info(LogEvent.NSE_PROBE_SUCCEEDED, msg=f"{day} ({file.format}): {summary}", **extra, **fields)
+    return exit_code
+
+
+def probe_index(fetch: IndexFetch) -> int:
+    """Ask NSE Indices for a few days of each Nifty 50 series; it is another site than NSE's archive."""
+    exit_code = EXIT_OK
+    first, last = PROBE_INDEX_SPAN
+    for series in Series:
+        what = f"{INDEX_NAME} {series} {first} to {last}"
+        try:
+            days = len(parse_series(series, fetch(series, first, last)))
+        except AppError as err:
+            exit_code = EXIT_FAILED
+            get_logger().error(
+                LogEvent.NSE_PROBE_FAILED, msg=f"{what}: {err.detail}", **{LogField.CODE: err.code.value}
+            )
+            continue
+        get_logger().info(LogEvent.NSE_PROBE_SUCCEEDED, msg=f"{what}: {days} days", **{LogField.ROWS: days})
     return exit_code

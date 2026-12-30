@@ -1,6 +1,6 @@
 # Can GitHub's runners download NSE's daily price files? Fetches a few days from
-# NSE's archive and logs each file's size and checksum. Writes nothing and needs
-# no secrets. Runs on pull requests that touch the NSE code (three small
+# NSE's archive, and a few days of the Nifty 50 from NSE Indices, and logs what came. Writes nothing and needs
+# no secrets. Runs on pull requests that touch the NSE code (four small
 # downloads), and by hand from the Actions tab once it is on main.
 name: NSE download probe
 
@@ -54,4 +54,4 @@ jobs:
         run: |
           args=()
           for d in ${DATES:-$CLOUD_DEFAULT_DATES}; do args+=(--date "$d"); done
-          uv run lake nse-probe "${args[@]}"
+          uv run lake nse-probe --index "${args[@]}"

@@ -23,9 +23,9 @@ def test_price_rows_give_open_high_low_and_close_by_day() -> None:
     assert set(parsed[MON]) == {"open", "high", "low", "close"}
 
 
-def test_total_return_rows_give_gross_and_net_values() -> None:
+def test_total_return_rows_give_the_gross_value_only() -> None:
     parsed = parse_series(Series.TOTAL_RETURN, body(total_return_row(MON)))
-    assert set(parsed[MON]) == {"total_return", "net_total_return"}
+    assert set(parsed[MON]) == {"total_return"}
 
 
 def test_the_older_wrapped_answer_is_read_too() -> None:

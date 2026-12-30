@@ -28,9 +28,11 @@ Values = dict[str, float]  # our column name -> value
 ENDPOINTS: Final = {Series.PRICE: "getHistoricaldatatabletoString", Series.TOTAL_RETURN: "getTotalReturnIndexString"}
 DATE_FIELDS: Final = {Series.PRICE: "HistoricalDate", Series.TOTAL_RETURN: "Date"}
 NAME_FIELDS: Final = {Series.PRICE: "INDEX_NAME", Series.TOTAL_RETURN: "Index Name"}
+# The answer's net total return (NTR_Value) is not read: we do not use it, and it jumps against the
+# gross series on 2024-10-28 and 2025-08-26.
 VALUE_FIELDS: Final = {
     Series.PRICE: {"OPEN": "open", "HIGH": "high", "LOW": "low", "CLOSE": "close"},
-    Series.TOTAL_RETURN: {"TotalReturnsIndex": "total_return", "NTR_Value": "net_total_return"},
+    Series.TOTAL_RETURN: {"TotalReturnsIndex": "total_return"},
 }
 WRAPPER = "d"  # some answers arrive as {"d": "<the rows as a JSON string>"}
 

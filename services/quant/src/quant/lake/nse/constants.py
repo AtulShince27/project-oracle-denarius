@@ -147,6 +147,10 @@ BENCHMARK_SOURCE: Final = "nse_indices"
 # enough to notice NSE revising a recent value.
 BENCHMARK_OVERLAP_DAYS: Final = 14
 BENCHMARK_VALUE_TOLERANCE: Final = 0.005  # index points; NSE publishes two decimals
-# Rounding can put a day's total return this fraction behind the price's; no real day from 2006
-# to 2026-12-29 is further behind (checked 2026-12-30).
-TOTAL_RETURN_SLACK: Final = 0.0005
+# How far one day's total return may trail or lead the price's. Rounding explains a tiny lag;
+# the lead is the day's dividends. From 2006 to 2026-12-29 no day trails by more than 0.002% or
+# leads by more than 0.21% (checked 2026-12-30), so these limits only catch bad values.
+TOTAL_RETURN_MAX_LAG: Final = 0.0005
+TOTAL_RETURN_MAX_LEAD: Final = 0.01
+# The probe asks the index site for these days, to show a machine can reach it.
+PROBE_INDEX_SPAN: Final = (date(2026, 12, 7), date(2026, 12, 10))

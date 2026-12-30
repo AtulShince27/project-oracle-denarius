@@ -3,7 +3,8 @@
 The weekday schedule runs twice (20:00 and 23:00 IST) and on holidays too, so most runs
 have nothing to do: if the clean year, the instruments table and the Nifty 50 benchmark all
 reach the latest session, and its PR file is in raw/, the run says so and stops. A run whose
-later steps failed is retried by the next one, because one of those is then behind.
+later steps failed is retried by the next one, because one of those is then behind. When only
+the benchmark is behind (its site posts later than NSE), only that is refreshed.
 
 The 20:00 run passes `--if-published`: a file NSE has not posted yet is then a warning, and
 the 23:00 run tries again. Without the flag a missing file fails the rebuild,
@@ -35,6 +36,7 @@ LAST_DATE = "last_date"  # instruments table: an instrument's newest trading day
 class Gate(StrEnum):
     GO = "go"
     NOTHING_NEW = "nothing_new"
+    BENCHMARK_BEHIND = "benchmark_behind"  # everything but the benchmark is current
     NOT_PUBLISHED = "not_published"
 
 
@@ -45,8 +47,14 @@ def check_latest(store: R2Storage, fetch: Fetch, latest: date, *, if_published: 
         _covers(store, clean_key(latest.year), DATE, latest)
         and _covers(store, INSTRUMENTS_KEY, LAST_DATE, latest)
         and (latest < PR_START or _stored(store, pr_file(latest).raw_key))
-        and _covers(store, BENCHMARK_KEY, DATE, latest)
     ):
+        if not _covers(store, BENCHMARK_KEY, DATE, latest):
+            get_logger().info(
+                LogEvent.NSE_UPDATE_BENCHMARK_BEHIND,
+                msg=f"{latest} is in the clean prices; only the Nifty 50 benchmark is behind",
+                **fields,
+            )
+            return Gate.BENCHMARK_BEHIND
         get_logger().info(
             LogEvent.NSE_UPDATE_NOTHING_NEW, msg=f"{latest} is already in the clean prices: nothing new", **fields
         )

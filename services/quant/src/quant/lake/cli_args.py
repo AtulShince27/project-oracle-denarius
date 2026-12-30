@@ -19,6 +19,7 @@ def build_parser() -> argparse.ArgumentParser:
     nse = commands.add_parser("nse-probe", help="check this machine can download NSE's daily files (writes nothing)")
     nse.add_argument("--date", dest="dates", action="append", type=date.fromisoformat, metavar="YYYY-MM-DD")
     nse.add_argument("--parse", action="store_true", help="also read each file and report its row count")
+    nse.add_argument("--index", action="store_true", help="also ask NSE Indices for a few days of the Nifty 50")
     backfill = commands.add_parser("nse-backfill", help="rebuild whole years of NSE clean prices (needs the write key)")
     backfill.add_argument("--from-year", dest="first_year", required=True, type=int, metavar="YYYY")
     backfill.add_argument("--to-year", dest="last_year", required=True, type=int, metavar="YYYY")

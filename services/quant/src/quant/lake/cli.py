@@ -2,7 +2,7 @@
 
 uv run lake check-connection [--access read|write|both]
 uv run lake size
-uv run lake nse-probe [--date YYYY-MM-DD ...] [--parse]
+uv run lake nse-probe [--date YYYY-MM-DD ...] [--parse] [--index]
 uv run lake nse-link --from YYYY-MM-DD --to YYYY-MM-DD
 uv run lake nse-holidays --from-year YYYY --to-year YYYY
 uv run lake nse-backfill --from-year YYYY --to-year YYYY
@@ -27,8 +27,11 @@ from quant.lake.constants import EXIT_FAILED, EXIT_OK, Market
 from quant.lake.guards import SizeStatus, assess_size
 from quant.lake.nse.backfill import (
     SessionsFor,
+    combine_exit,
     latest_session,
     rebuild_and_link,
+    refresh_benchmark,
+    run_id_for,
     sessions_in_year,
 )
 from quant.lake.nse.download import NseDownloader, make_http_client
@@ -36,7 +39,7 @@ from quant.lake.nse.holidays import check_known_holidays
 from quant.lake.nse.index_series import IndexFetch, index_fetch
 from quant.lake.nse.linkcheck import link_check
 from quant.lake.nse.overrides import load_overrides
-from quant.lake.nse.probe import PROBE_DEFAULT_DAYS, Fetch, probe
+from quant.lake.nse.probe import PROBE_DEFAULT_DAYS, Fetch, probe, probe_index
 from quant.lake.nse.update import Gate, check_latest
 from quant.lake.settings import Access, LakeSettings
 from quant.lake.storage import R2Storage, make_client
@@ -140,29 +143,39 @@ def _rebuild(
         get_logger().error(LogEvent.NSE_CLEAN_STOPPED, msg=err.detail, **{LogField.CODE: err.code.value})
         return EXIT_FAILED
     with fetch_factory() as fetch, build_index_fetch() as index:
-        stop = None if gate is None else _gate_exit(lake, fetch, *gate)
-        if stop is not None:
-            return stop
         now = datetime.now(UTC)
+        verdict = Gate.GO if gate is None else _check_gate(lake, fetch, *gate)
+        if gate is not None and verdict is Gate.BENCHMARK_BEHIND:
+            return refresh_benchmark(gate[0], lake, index, run_id=run_id_for(now), now=now)
+        if verdict is not Gate.GO:
+            return EXIT_FAILED if verdict is None else EXIT_OK
         return rebuild_and_link(
             years, lake, fetch, now=now, sessions_for=sessions_for, overrides=overrides, index_fetch=index
         )
 
 
-def _gate_exit(lake: R2Storage, fetch: Fetch, latest: date, if_published: bool) -> int | None:
-    """None: go ahead with the rebuild. Otherwise the exit code to stop with (see nse/update.py)."""
+def _check_gate(lake: R2Storage, fetch: Fetch, latest: date, if_published: bool) -> Gate | None:
+    """The gate's verdict (see nse/update.py); None when the check itself failed, already logged."""
     try:
-        gate = check_latest(lake, fetch, latest, if_published=if_published)
+        return check_latest(lake, fetch, latest, if_published=if_published)
     except AppError as err:
         get_logger().error(LogEvent.NSE_CLEAN_STOPPED, msg=err.detail, **{LogField.CODE: err.code.value})
-        return EXIT_FAILED
+        return None
     except Exception as err:  # a bug or a library failure: stop with a code and its traceback
         detail = f"update check failed: unexpected {type(err).__name__}: {err}"
         get_logger().error(
             LogEvent.NSE_CLEAN_STOPPED, msg=detail, exc_info=err, **{LogField.CODE: ErrorCode.INTERNAL.value}
         )
-        return EXIT_FAILED
-    return None if gate is Gate.GO else EXIT_OK
+        return None
+
+
+def _probe(days: Sequence[date], fetch_factory: FetchFactory, *, parse: bool, index: bool) -> int:
+    with fetch_factory() as fetch:
+        files = probe(days, fetch, parse=parse)
+    if not index:
+        return files
+    with build_index_fetch() as index_site:
+        return combine_exit(files, probe_index(index_site))
 
 
 def main(
@@ -196,8 +209,7 @@ def main(
         with fetch_factory() as fetch:
             return link_check(sessions_between(Market.INDIA, args.first, args.last), fetch)
     if args.command == "nse-probe":
-        with fetch_factory() as fetch:
-            return probe(args.dates or PROBE_DEFAULT_DAYS, fetch, parse=args.parse)
+        return _probe(args.dates or PROBE_DEFAULT_DAYS, fetch_factory, parse=args.parse, index=args.index)
     lake_settings = settings_factory()
     if args.command == "size":
         return size(lake_settings, storage_factory)

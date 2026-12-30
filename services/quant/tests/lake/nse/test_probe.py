@@ -7,9 +7,11 @@ import pytest
 from quant.constants.errors import ErrorCode
 from quant.errors import AppError
 from quant.lake.cli import EXIT_FAILED, EXIT_OK, main
+from quant.lake.nse.index_series import Series
 from quant.lake.nse.probe import PROBE_DEFAULT_DAYS, probe
 from quant.lake.nse.urls import bhavcopy_file
 from tests.lake.nse.fixtures import CM_HEADER, CM_ROWS, zipped
+from tests.lake.nse.index_site import IndexSite
 
 OLD_DAY = date(2015, 3, 9)
 NEW_DAY = date(2026, 12, 10)
@@ -85,3 +87,21 @@ def test_cli_probe_passes_the_parse_flag_through() -> None:
     assert (
         main(["nse-probe", "--date", "2015-03-09", "--parse"], fetch_factory=lambda: nullcontext(fetch)) == EXIT_FAILED
     )
+
+
+def test_probe_with_index_also_asks_the_index_site_for_both_series(
+    index_site: IndexSite, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fetch = serving({bhavcopy_file(OLD_DAY).url: b"old"})
+    argv = ["nse-probe", "--date", "2015-03-09", "--index"]
+    assert main(argv, fetch_factory=lambda: nullcontext(fetch)) == EXIT_OK
+    assert [asked[0] for asked in index_site.asked] == list(Series)
+    assert capsys.readouterr().out.count("lake.nse.probe.succeeded") == 3
+
+
+def test_probe_fails_when_the_index_site_refuses(index_site: IndexSite, capsys: pytest.CaptureFixture[str]) -> None:
+    index_site.error = AppError(ErrorCode.NSE_BAD_RESPONSE)
+    fetch = serving({bhavcopy_file(OLD_DAY).url: b"old"})
+    argv = ["nse-probe", "--date", "2015-03-09", "--index"]
+    assert main(argv, fetch_factory=lambda: nullcontext(fetch)) == EXIT_FAILED
+    assert "NSE_BAD_RESPONSE" in capsys.readouterr().out
