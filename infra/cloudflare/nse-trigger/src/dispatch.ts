@@ -45,7 +45,8 @@ export async function dispatchWorkflow(request: DispatchRequest, deps: Deps): Pr
       }
     } catch (err) {
       if (err instanceof TriggerError) throw err
-      lastCause = err // a network failure: worth another attempt
+      lastStatus = undefined // a network failure: no answer this time, worth another attempt
+      lastCause = err
     }
     if (attempt < MAX_ATTEMPTS) await waitBeforeRetry(request.run, attempt, lastStatus, deps)
   }

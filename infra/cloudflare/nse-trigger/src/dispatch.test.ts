@@ -62,6 +62,13 @@ describe('dispatchWorkflow', () => {
     expect(calls).toHaveLength(3)
   })
 
+  it('reports no status when the last attempts got no answer at all', async () => {
+    const { fetchFn } = fakeFetch([503, new TypeError('network')])
+    const error = await dispatchWorkflow(REQUEST, { fetchFn, sleep: noWait }).catch((e: unknown) => e)
+    expect((error as TriggerError).code).toBe('GITHUB_UNAVAILABLE')
+    expect((error as TriggerError).status).toBeUndefined()
+  })
+
   it('treats a rate limit as worth retrying', async () => {
     const { calls, fetchFn } = fakeFetch([429, 204])
     await dispatchWorkflow(REQUEST, { fetchFn, sleep: noWait })

@@ -16,16 +16,25 @@ At each cron the Worker calls GitHub's [create a workflow dispatch event](https:
 
 ## One-time setup (owner, on the Mac)
 
+**Deploy only after this change is released to `main`.** The Worker starts the workflow on `main`, and until the release `main`'s workflow has no `run` input: GitHub would reject every dispatch (`GITHUB_REJECTED`), and `main`'s old schedule would be the only thing running.
+
 1. **Create the GitHub token**: GitHub → Settings → Developer settings → Fine-grained personal access tokens → Generate new token.
    - Repository access: *Only select repositories* → `project-oracle-denarius`.
    - Permissions: *Actions: Read and write* (GitHub adds *Metadata: Read-only* itself). Nothing else.
    - Expiration: 1 year. Use a new token for this repository; don't share one with other projects.
 2. **Sign in to Cloudflare**: from this folder, `pnpm exec wrangler login` (opens the browser).
 3. **Store the token as a secret**: `pnpm exec wrangler secret put GITHUB_DISPATCH_TOKEN`, then paste the token when asked. It goes straight to Cloudflare; it is never written to a file or to git.
-4. **Deploy**: `pnpm deploy`.
+4. **Try it once, then deploy**: `pnpm exec wrangler dev --test-scheduled`, open `http://localhost:8787/__scheduled?cron=30+17+*+*+1-5`, and check that a `late` run appears under Actions on GitHub. Then `pnpm deploy`.
 5. **Check**: Cloudflare dashboard → Workers → `oracle-denarius-nse-trigger` → Settings → Trigger events lists the three crons. Watch a run live with `pnpm tail`.
 
 To test by hand without waiting for a cron: `pnpm exec wrangler dev --test-scheduled`, then open `http://localhost:8787/__scheduled?cron=30+17+*+*+1-5` (this really starts a `late` run on GitHub, which is harmless: it exits as "nothing new" if the lake is current).
+
+## Noticing a failure
+
+A failed trigger shows in Cloudflare's dashboard and Workers Logs, and nobody is notified, so two things cover it:
+
+- **The backup.** GitHub's own schedule still runs every weekday (00:13 IST, best effort), so a failed trigger delays the update rather than losing it.
+- **The token's expiry**, the most likely cause of a failure a year from now, has a reminder a month ahead. Write the expiry date here when you create the token: *Token expires: (date)*.
 
 ## Rotating the token
 
