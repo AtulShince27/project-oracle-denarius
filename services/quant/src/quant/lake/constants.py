@@ -52,11 +52,24 @@ FIRST_LAKE_YEAR: Final = date.fromisoformat(CALENDAR_START).year
 # threshold marks the market stale.
 NO_DATA_MISSED_SESSIONS: Final = 10_000
 
-# Indian trading holidays beyond the calendar library's coverage, from NSE
-# circulars. Source and as-of date per year. 2027: NSE circular not yet
-# published as of 2026-12-12; add the dates before 2027-01-01, or every
-# 2027 holiday reports a missing file in the scheduled update.
-INDIA_EXTRA_HOLIDAYS: Final[frozenset[date]] = frozenset()
+# Indian trading holidays beyond the calendar library's coverage (it ends with 2026), from NSE
+# circulars; weekend holidays need no entry. Add each year's dates before 1 January, or every
+# holiday reports a missing file in the scheduled update.
+# 2027: NSE circular NSE/CMTR/78111 (Capital Market, 2026-12-22), the 10 weekday holidays.
+INDIA_EXTRA_HOLIDAYS: Final[frozenset[date]] = frozenset(
+    {
+        date(2027, 1, 26),  # Republic Day
+        date(2027, 3, 10),  # Id-Ul-Fitr (Ramadan Eid)
+        date(2027, 3, 22),  # Holi
+        date(2027, 3, 26),  # Good Friday
+        date(2027, 4, 14),  # Dr. Baba Saheb Ambedkar Jayanti
+        date(2027, 4, 15),  # Shri Ram Navami
+        date(2027, 4, 19),  # Shri Mahavir Jayanti
+        date(2027, 5, 17),  # Bakri Id
+        date(2027, 6, 16),  # Muharram
+        date(2027, 10, 29),  # Diwali Laxmi Pujan (Muhurat trading that evening)
+    }
+)
 EXTRA_HOLIDAYS: Final[dict[Market, frozenset[date]]] = {Market.INDIA: INDIA_EXTRA_HOLIDAYS, Market.US: frozenset()}
 
 # Muhurat trading: a one-hour Diwali evening session, usually on an exchange holiday or a
@@ -88,6 +101,7 @@ INDIA_MUHURAT_SESSIONS: Final[frozenset[date]] = frozenset(
         date(2024, 11, 1),
         date(2025, 10, 21),
         date(2026, 11, 8),
+        date(2027, 10, 29),  # NSE/CMTR/78111: Muhurat on Diwali Laxmi Pujan, timings to follow
     }
 )
 MUHURAT_SESSIONS: Final[dict[Market, frozenset[date]]] = {Market.INDIA: INDIA_MUHURAT_SESSIONS, Market.US: frozenset()}

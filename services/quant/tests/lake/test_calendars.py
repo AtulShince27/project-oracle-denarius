@@ -1,8 +1,8 @@
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
-from quant.lake.calendars import last_completed_session, missed_sessions, sessions_between
+from quant.lake.calendars import WEEKEND_START, last_completed_session, missed_sessions, sessions_between
 from quant.lake.constants import Market
 
 
@@ -174,4 +174,40 @@ def test_no_muhurat_session_is_ever_a_session() -> None:
 def test_the_muhurat_list_covers_every_diwali_the_lake_holds() -> None:
     from quant.lake.constants import INDIA_MUHURAT_SESSIONS
 
-    assert {day.year for day in INDIA_MUHURAT_SESSIONS} == set(range(2006, 2027))
+    assert {day.year for day in INDIA_MUHURAT_SESSIONS} == set(range(2006, 2028))  # 2027: NSE/CMTR/78111
+
+
+# NSE's weekday trading holidays for 2027 (circular NSE/CMTR/78111, 2026-12-22). The calendar
+# library's coverage ends with 2026, so these come from INDIA_EXTRA_HOLIDAYS.
+NSE_HOLIDAYS_2027 = [
+    date(2027, 1, 26),
+    date(2027, 3, 10),
+    date(2027, 3, 22),
+    date(2027, 3, 26),
+    date(2027, 4, 14),
+    date(2027, 4, 15),
+    date(2027, 4, 19),
+    date(2027, 5, 17),
+    date(2027, 6, 16),
+    date(2027, 10, 29),
+]
+
+
+@pytest.mark.parametrize("day", NSE_HOLIDAYS_2027)
+def test_every_2027_nse_holiday_is_not_a_session(day: date) -> None:
+    assert sessions_between(Market.INDIA, day, day) == []
+
+
+def test_the_week_of_republic_day_2027_skips_only_the_holiday() -> None:
+    assert sessions_between(Market.INDIA, date(2027, 1, 25), date(2027, 1, 29)) == [
+        date(2027, 1, 25),
+        date(2027, 1, 27),
+        date(2027, 1, 28),
+        date(2027, 1, 29),
+    ]
+
+
+def test_2027_has_the_weekdays_left_after_nse_s_ten_holidays() -> None:
+    weekdays = sum(1 for d in range(365) if (date(2027, 1, 1) + timedelta(days=d)).weekday() < WEEKEND_START)
+    sessions = sessions_between(Market.INDIA, date(2027, 1, 1), date(2027, 12, 31))
+    assert len(sessions) == weekdays - len(NSE_HOLIDAYS_2027)  # 261 weekdays, 251 sessions
