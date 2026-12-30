@@ -11,6 +11,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from enum import StrEnum
+from typing import Final
 
 from quant.lake.nse.constants import ACTION_MOVED_MAX_DAYS, ACTIONS_SOURCE
 from quant.lake.nse.identity import HistoryRow, Tickers
@@ -25,6 +26,7 @@ class Reason(StrEnum):
     NO_EX_DATE = "no_ex_date"
     MOVED = "moved"  # NSE gave it a later ex-date, where it counts; nothing to do
     LISTED_LATE = "listed_late"  # NSE first listed it after its ex-date
+    NO_FACE_VALUE = "no_face_value"  # rights whose price is not known in full
     NOT_LINKED = "not_linked"  # no single instrument held the ticker that day
 
 
@@ -64,6 +66,7 @@ class ActionResult:
 
 
 Read = tuple[str, Reading]
+SWAPPED: Final = frozenset({Kind.CONSOLIDATION, Kind.CAPITAL_REDUCTION})
 
 
 def build_actions(notices: Iterable[Notice], history: Sequence[HistoryRow]) -> ActionResult:
@@ -194,7 +197,11 @@ def _undated_reviews(
     tickers: Tickers,
     result: ActionResult,
 ) -> None:
-    """Notices that never got an ex-date; one that did later is already an action."""
+    """Notices that never got an ex-date; one that did later is already an action.
+
+    When old shares are swapped for fewer new ones, NSE gives only a record date: the old shares
+    stop trading then, and the change shows at the first trade in the new ones.
+    """
     got_a_date = {(symbol, purpose, ex_date) for (ex_date, symbol), found in dated.items() for purpose in found}
     for (symbol, purpose, record), seen in sorted(undated.items(), key=lambda item: (item[1], item[0][:2])):
         reading = classify(purpose)
@@ -202,6 +209,9 @@ def _undated_reviews(
         if not (reading.effects or reading.problem) or any(
             s == symbol and p == purpose and seen <= ex <= last for s, p, ex in got_a_date
         ):
+            continue
+        if record and {effect.kind for effect in reading.effects} & SWAPPED and tickers.on(symbol, record):
+            _one_day(symbol, record, [purpose], tickers, result)
             continue
         detail = f"NSE gave no ex-date; first listed {seen}, record date {record or 'not given'}"
         instrument = tickers.on(symbol, record or seen)

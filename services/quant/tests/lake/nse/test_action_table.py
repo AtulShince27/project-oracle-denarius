@@ -1,6 +1,7 @@
 """Building clean/corporate_actions/ from the PR files in raw/, and its place in the update."""
 
 import io
+import zipfile
 from collections.abc import Sequence
 from datetime import date
 from typing import Any
@@ -12,7 +13,8 @@ import pytest
 from quant.constants.errors import ErrorCode
 from quant.errors import AppError
 from quant.lake.constants import EXIT_FAILED, EXIT_OK, SIZE_STOP_BYTES
-from quant.lake.nse import backfill, notice_table
+from quant.lake.nse import action_table, backfill, notice_table
+from quant.lake.nse.action_fixes import parse_action_fixes
 from quant.lake.nse.action_table import ActionTableResult, actions_through, update_actions
 from quant.lake.nse.constants import ACTION_REVIEWS_KEY, ACTIONS_KEY, NOTICES_KEY_TEMPLATE
 from quant.lake.nse.instrument_table import HISTORY_KEY, HISTORY_SCHEMA
@@ -26,6 +28,13 @@ from tests.lake.nse.test_clean import Fetch
 from tests.lake.nse.test_pr_files import BC_HEADER
 
 __all__ = ["no_owner_overrides"]
+
+
+@pytest.fixture(autouse=True)
+def no_action_fixes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The shipped fixes name real companies that these made-up days do not have."""
+    monkeypatch.setattr(action_table, "load_action_fixes", list)
+
 
 D2014, MON, TUE, WED = date(2014, 12, 31), date(2015, 3, 9), date(2015, 3, 10), date(2015, 3, 11)
 RUN = "20261211T120000Z-aaaaaaaa"
@@ -187,6 +196,32 @@ def test_an_empty_first_file_of_a_year_falls_back_to_the_year_before(lake: R2Sto
     store_pr(lake, MON, None)
     update(lake, [2015])
     assert (MON, "DIV - RS 9 PER SH") in purposes(lake)
+
+
+def test_the_owner_s_fixes_are_applied(lake: R2Storage, monkeypatch: pytest.MonkeyPatch) -> None:
+    event = 'symbol = "ALPHATEST", ex_date = 2015-03-10, kind = "bonus", new = 3, held = 2'
+    fix = f'[[action]]\nreason = "NSE wrote 1.5:1"\nevents = [{{ {event} }}]\n'
+    monkeypatch.setattr(action_table, "load_action_fixes", lambda: parse_action_fixes(fix))
+    result = update(lake, [2015])
+    assert result.reviews == {}
+    (bonus,) = [row for row in rows(lake, ACTIONS_KEY) if (row["ex_date"], row["kind"]) == (TUE, "bonus")]
+    assert (bonus["new"], bonus["held"], bonus["source"]) == (3, 2, "owner")
+
+
+@pytest.mark.parametrize("listed_on", [TUE, MON])
+def test_rights_get_their_price_from_the_newest_or_the_ex_date_s_own_file(lake: R2Storage, listed_on: date) -> None:
+    face = "Trade Date,Symbol,Series,Face Value(Rs.)\n01 JAN 2025,ALPHATEST,EQ, 10.00"
+    for day in (MON, TUE):
+        notices = f"{BC_HEADER}\nEQ,ALPHATEST,Alpha, , , ,{MON:%d/%m/%Y}, , ,RIGHTS 1:4 @ PRM RS 40/-"
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr(f"Bc{day:%d%m%y}.csv", notices)
+            if day == listed_on:
+                archive.writestr(f"mcap{day:%d%m%Y}.csv", face)
+        lake.put_bytes(pr_file(day).raw_key, buffer.getvalue())
+    update(lake, [2015])
+    (rights,) = [row for row in rows(lake, ACTIONS_KEY) if row["kind"] == "rights"]
+    assert rights["issue_price"] == 50
 
 
 def test_the_table_knows_which_session_it_reaches(lake: R2Storage) -> None:

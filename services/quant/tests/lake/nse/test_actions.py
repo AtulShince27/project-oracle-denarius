@@ -179,3 +179,20 @@ def test_the_same_terms_much_later_or_listed_to_the_end_are_two_actions() -> Non
     soon = EX + timedelta(days=10)
     both = [notice("DIV - RS 2 PER SH"), notice("DIV - RS 2 PER SH", ex=soon)]
     assert len(build_actions(both, [ALPHA]).actions) == 2
+
+
+@pytest.mark.parametrize(
+    ("purpose", "kind"),
+    [("CNSLDATNRE1 TO RS10", Kind.CONSOLIDATION), ("CAPITAL REDUCTION", Kind.CAPITAL_REDUCTION)],
+)
+def test_old_shares_that_stop_trading_change_on_their_record_date(purpose: str, kind: Kind) -> None:
+    record = date(2015, 3, 12)
+    result = build_actions([Notice("ALPHATEST", "EQ", None, record, EX, purpose)], [ALPHA])
+    assert [(a.kind, a.ex_date) for a in result.actions] == [(kind, record)]
+    assert result.reviews == []
+
+
+def test_without_a_record_date_either_it_is_for_review() -> None:
+    result = build_actions([Notice("ALPHATEST", "EQ", None, None, EX, "CNSLDATNRE1 TO RS10")], [ALPHA])
+    assert result.actions == []
+    assert [review.reason for review in result.reviews] == [Reason.NO_EX_DATE]

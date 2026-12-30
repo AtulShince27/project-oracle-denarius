@@ -1,0 +1,294 @@
+# The owner's fixes to corporate actions (rule 1: decided by the owner, never guessed).
+#
+# NSE's daily files are read first. Where they are wrong or silent, an [[action]] states what
+# happened, in place of NSE's notice for that kind of action on that day; a [[no_action]] says
+# nothing did. Either settles the reviews for that ticker and date. Terms by kind:
+#   bonus: new, held                 split, consolidation: face_before, face_after
+#   rights: new, held, issue_price   dividend: cash (the day's total)
+#   demerger, scheme: none, the worth handed out is measured at the open
+#   capital_reduction: none, the price history starts afresh
+# A ticker that was not trading within 30 days of the ex-date also needs traded_on, a day it was.
+# An event that names no company, or a [[no_action]] with nothing to act on, stops the rebuild
+# with LAKE_OVERRIDE_INVALID.
+#
+# Prepared 2026-12-30 from a check of every price since 2010 and of BSE's list for 2010-2026
+# (milestone 3, task 3).
+
+# Splits and bonuses NSE's daily files left out or cut short. Many are tickers created between 2022 and
+# 2024, which those files often missed until 2025.
+[[action]]
+reason = "BSE's corporate actions list gives the terms and the date, and the price moved to match"
+events = [
+  { symbol = "KSCL", ex_date = 2014-01-27, kind = "split", face_before = 10.0, face_after = 2.0 },
+  { symbol = "INFY", ex_date = 2015-06-15, kind = "bonus", new = 1, held = 1 },
+  { symbol = "CONCOR", ex_date = 2018-06-26, kind = "split", face_before = 10.0, face_after = 5.0 },
+  { symbol = "PDSL", ex_date = 2022-08-26, kind = "split", face_before = 10.0, face_after = 2.0 },
+  { symbol = "360ONE", ex_date = 2023-03-02, kind = "split", face_before = 2.0, face_after = 1.0 },
+  { symbol = "360ONE", ex_date = 2023-03-02, kind = "bonus", new = 1, held = 1 },
+  { symbol = "KAMOPAINTS", ex_date = 2023-08-01, kind = "bonus", new = 1, held = 1 },
+  { symbol = "NINSYS", ex_date = 2023-08-03, kind = "bonus", new = 4, held = 5 },
+  { symbol = "ESSENTIA", ex_date = 2024-01-11, kind = "bonus", new = 1, held = 1 },
+  { symbol = "DOLPHIN", ex_date = 2024-01-25, kind = "split", face_before = 10.0, face_after = 1.0 },
+  { symbol = "SBGLP", ex_date = 2024-04-18, kind = "split", face_before = 10.0, face_after = 1.0 },
+  { symbol = "DAVANGERE", ex_date = 2024-05-31, kind = "split", face_before = 10.0, face_after = 1.0 },
+  { symbol = "KAMOPAINTS", ex_date = 2024-06-14, kind = "split", face_before = 5.0, face_after = 1.0 },
+  { symbol = "MOTISONS", ex_date = 2024-11-08, kind = "split", face_before = 10.0, face_after = 1.0 },
+  { symbol = "WEL", ex_date = 2024-11-12, kind = "split", face_before = 10.0, face_after = 1.0 },
+  { symbol = "RPEL", ex_date = 2024-11-29, kind = "bonus", new = 1, held = 1 },
+  { symbol = "SHRIRAMFIN", ex_date = 2025-01-10, kind = "split", face_before = 10.0, face_after = 2.0 },
+  { symbol = "AGIIL", ex_date = 2025-02-07, kind = "split", face_before = 10.0, face_after = 5.0 },
+  { symbol = "NAVKARURB", ex_date = 2025-04-24, kind = "bonus", new = 3, held = 2 },
+  { symbol = "NAVKARURB", ex_date = 2025-05-09, kind = "split", face_before = 2.0, face_after = 1.0 },
+]
+
+[[action]]
+reason = "NSE's own circulars: CML52656 and CMTR56895 (DUGLOBAL), CML59009 and CML60492 (HDFC ETFs), CML60870 (ICICI ETFs)"
+events = [
+  { symbol = "DUGLOBAL", ex_date = 2022-06-30, kind = "split", face_before = 10.0, face_after = 2.0 },
+  { symbol = "DUGLOBAL", ex_date = 2023-06-02, kind = "bonus", new = 3, held = 1 },
+  { symbol = "HDFCNIF100", ex_date = 2023-10-20, kind = "split", face_before = 177.27, face_after = 17.727 },
+  { symbol = "HDFCMID150", ex_date = 2023-10-20, kind = "split", face_before = 115.95, face_after = 11.595 },
+  { symbol = "HDFCNEXT50", ex_date = 2023-10-20, kind = "split", face_before = 418.18, face_after = 41.818 },
+  { symbol = "HDFCMOMENT", ex_date = 2023-10-20, kind = "split", face_before = 190.61, face_after = 19.061 },
+  { symbol = "HDFCLOWVOL", ex_date = 2023-10-20, kind = "split", face_before = 126.18, face_after = 12.618 },
+  { symbol = "HDFCSENSEX", ex_date = 2024-02-02, kind = "split", face_before = 250.361, face_after = 25.0361 },
+  { symbol = "HDFCNIFBAN", ex_date = 2024-02-02, kind = "split", face_before = 223.31, face_after = 22.331 },
+  { symbol = "HDFCPVTBAN", ex_date = 2024-02-02, kind = "split", face_before = 216.75, face_after = 21.675 },
+  { symbol = "HDFCNIFIT", ex_date = 2024-02-02, kind = "split", face_before = 299.92, face_after = 29.992 },
+  { symbol = "AUTOIETF", ex_date = 2024-03-01, kind = "split", face_before = 10.0, face_after = 1.0 },
+  { symbol = "PVTBANIETF", ex_date = 2024-03-01, kind = "split", face_before = 10.0, face_after = 1.0 },
+  { symbol = "LOWVOLIETF", ex_date = 2024-03-01, kind = "split", face_before = 10.0, face_after = 1.0 },
+  { symbol = "NV20IETF", ex_date = 2024-03-01, kind = "split", face_before = 10.0, face_after = 1.0 },
+]
+
+[[action]]
+reason = "The company's announcement, and the price moved to match"
+events = [
+  { symbol = "INFINIUM", ex_date = 2023-09-13, kind = "bonus", new = 1, held = 1 },
+  { symbol = "SAHAJSOLAR", ex_date = 2025-04-02, kind = "bonus", new = 1, held = 1 },
+]
+
+[[action]]
+reason = "NSE's notice gives the ratio in words the reader refuses, and the price moved to match"
+events = [
+  { symbol = "TOUCHWOOD", ex_date = 2019-08-22, kind = "bonus", new = 3, held = 2 },
+  { symbol = "CONTI", ex_date = 2020-02-13, kind = "bonus", new = 2, held = 3 },
+  { symbol = "ICICIMOM30", ex_date = 2022-08-12, kind = "bonus", new = 9, held = 1 },
+]
+
+[[action]]
+reason = "NSE stopped listing it two sessions early, but the price fell to a fifth on the day"
+events = [
+  { symbol = "VCL", ex_date = 2022-03-28, kind = "split", face_before = 10.0, face_after = 2.0 },
+]
+
+[[action]]
+reason = "NSE gave 29 August as the ex-date; the price fell to a fifth on the 30th, the record date"
+events = [
+  { symbol = "KRITIKA", ex_date = 2022-08-30, kind = "split", face_before = 10.0, face_after = 2.0 },
+]
+
+[[no_action]]
+reason = "NSE gave 29 August as the ex-date; the split shows on the 30th"
+events = [
+  { symbol = "KRITIKA", ex_date = 2022-08-29, kind = "split" },
+]
+
+[[action]]
+reason = "Rights whose price NSE left out or cut short: from the letters of offer, company announcements and (ALOKTEXT) NSE's own words"
+events = [
+  { symbol = "ALOKTEXT", ex_date = 2013-02-15, kind = "rights", new = 2, held = 3, issue_price = 10.0 },
+  { symbol = "LAKSHVILAS", ex_date = 2014-07-25, kind = "rights", new = 5, held = 6, issue_price = 50.0 },
+  { symbol = "HCL-INSYS", ex_date = 2017-10-31, kind = "rights", new = 10, held = 21, issue_price = 47.0 },
+  { symbol = "RELIANCE", ex_date = 2020-05-13, kind = "rights", new = 1, held = 15, issue_price = 1257.0 },
+  { symbol = "PATINTLOG", ex_date = 2021-02-17, kind = "rights", new = 27, held = 47, issue_price = 10.0 },
+  { symbol = "PATINTLOG", ex_date = 2021-10-28, kind = "rights", new = 613, held = 399, issue_price = 10.0 },
+  { symbol = "DESTINY", ex_date = 2023-01-27, kind = "rights", new = 1, held = 1, issue_price = 10.0 },
+  { symbol = "KEEPLEARN", ex_date = 2024-05-14, kind = "rights", new = 7, held = 9, issue_price = 1.0 },
+]
+
+# Bonus debentures and preference shares, rights with warrants or partly paid, and spin-offs.
+[[action]]
+reason = "Shareholders got something other than ordinary shares; its worth is measured at the open"
+events = [
+  { symbol = "APPAPER", ex_date = 2010-02-23, kind = "scheme" },
+  { symbol = "BRITANNIA", ex_date = 2010-03-08, kind = "scheme" },
+  { symbol = "GUJNRECOKE", ex_date = 2010-05-06, kind = "scheme" },
+  { symbol = "SADBHAV", ex_date = 2010-06-16, kind = "scheme" },
+  { symbol = "TRENT", ex_date = 2010-07-08, kind = "scheme" },
+  { symbol = "JYOTISTRUC", ex_date = 2011-01-13, kind = "scheme" },
+  { symbol = "DRREDDY", ex_date = 2011-03-17, kind = "scheme" },
+  { symbol = "JISLJALEQS", ex_date = 2011-11-08, kind = "scheme" },
+  { symbol = "COROMANDEL", ex_date = 2012-07-13, kind = "scheme" },
+  { symbol = "INDHOTEL", ex_date = 2014-07-18, kind = "scheme" },
+  { symbol = "BLUEDART", ex_date = 2014-11-17, kind = "scheme" },
+  { symbol = "NTPC", ex_date = 2015-03-20, kind = "scheme" },
+  { symbol = "INDIACEM", ex_date = 2015-10-08, kind = "scheme" },
+  { symbol = "TATASTEEL", ex_date = 2018-01-31, kind = "scheme" },
+  { symbol = "BRITANNIA", ex_date = 2019-08-22, kind = "scheme" },
+  { symbol = "ZUARI", ex_date = 2019-09-13, kind = "scheme" },
+  { symbol = "MOLDTKPAC", ex_date = 2020-10-21, kind = "scheme" },
+  { symbol = "URJA", ex_date = 2021-01-14, kind = "scheme" },
+  { symbol = "BRITANNIA", ex_date = 2021-05-25, kind = "scheme" },
+  { symbol = "RADIOCITY", ex_date = 2023-01-13, kind = "scheme" },
+  { symbol = "SUNCLAYLTD", ex_date = 2023-03-24, kind = "scheme" },
+  { symbol = "TVSHLTD", ex_date = 2023-08-24, kind = "scheme" },
+  { symbol = "TVSMOTOR", ex_date = 2025-08-25, kind = "scheme" },
+  { symbol = "SIYSIL", ex_date = 2026-08-21, kind = "scheme" },
+  { symbol = "QUINT", ex_date = 2026-08-25, kind = "scheme" },
+  { symbol = "TVSHLTD", ex_date = 2026-09-08, kind = "scheme" },
+]
+
+[[action]]
+reason = "Rights at a price NSE did not give; their worth is measured at the open"
+events = [
+  { symbol = "JMCPROJECT", ex_date = 2016-01-11, kind = "scheme" },
+  { symbol = "SPARC", ex_date = 2016-03-16, kind = "scheme" },
+  { symbol = "SINTEX", ex_date = 2016-08-08, kind = "scheme" },
+  { symbol = "HATSUN", ex_date = 2018-05-31, kind = "scheme" },
+  { symbol = "MEGASOFT", ex_date = 2021-07-12, kind = "scheme" },
+  { symbol = "TFL", ex_date = 2022-11-04, kind = "scheme" },
+  { symbol = "LLOYDSENGG", ex_date = 2023-12-14, kind = "scheme" },
+  { symbol = "BHANDARI", ex_date = 2024-06-19, kind = "scheme" },
+  { symbol = "SOBHA", ex_date = 2024-06-19, kind = "scheme" },
+  { symbol = "PRAXIS", ex_date = 2026-11-18, kind = "scheme" },
+]
+
+[[action]]
+reason = "Shares cut or swapped under a court or insolvency plan: old prices do not compare with new ones"
+events = [
+  { symbol = "UTTAMVALUE", ex_date = 2016-03-28, kind = "capital_reduction" },
+  { symbol = "ESL", ex_date = 2018-06-12, kind = "capital_reduction" },
+  { symbol = "MONNETISPA", ex_date = 2018-08-29, kind = "capital_reduction" },
+  { symbol = "OCLINDIA", ex_date = 2019-01-07, kind = "capital_reduction" },
+  { symbol = "UEL", ex_date = 2024-05-22, kind = "capital_reduction" },
+]
+
+# Dividends NSE's daily files left out, cut short or gave no amount for. The amount is the day's total.
+[[action]]
+reason = "BSE's corporate actions list (LAKSHVILAS, SINTEX, LFIC and SHRADHA: NSE's own notice)"
+events = [
+  { symbol = "GANDHITUBE", ex_date = 2010-01-28, kind = "dividend", cash = 5.0 },
+  { symbol = "EMPEESUG", ex_date = 2010-11-18, kind = "dividend", cash = 0.5 },
+  { symbol = "SUNDRMFAST", ex_date = 2011-06-06, kind = "dividend", cash = 0.7 },
+  { symbol = "WSTCSTPAPR", ex_date = 2011-07-14, kind = "dividend", cash = 2.0 },
+  { symbol = "COROMANDEL", ex_date = 2012-07-13, kind = "dividend", cash = 3.0 },
+  { symbol = "GAMMONIND", ex_date = 2012-09-17, kind = "dividend", cash = 0.2 },
+  { symbol = "IPCALAB", ex_date = 2012-11-01, kind = "dividend", cash = 2.0 },
+  { symbol = "BIMETAL", ex_date = 2013-06-27, kind = "dividend", cash = 9.0 },
+  { symbol = "M&MFIN", ex_date = 2013-07-04, kind = "dividend", cash = 3.6 },
+  { symbol = "NESTLEIND", ex_date = 2013-07-31, kind = "dividend", cash = 18.0 },
+  { symbol = "TIPSINDLTD", ex_date = 2013-08-20, kind = "dividend", cash = 2.1 },
+  { symbol = "MARICO", ex_date = 2013-11-01, kind = "dividend", cash = 0.75 },
+  { symbol = "NESTLEIND", ex_date = 2014-05-15, kind = "dividend", cash = 25.0 },
+  { symbol = "SWELECTES", ex_date = 2014-06-25, kind = "dividend", cash = 9.0 },
+  { symbol = "INFRATEL", ex_date = 2014-07-24, kind = "dividend", cash = 8.9 },
+  { symbol = "LAKSHVILAS", ex_date = 2014-07-25, kind = "dividend", cash = 1.0 },
+  { symbol = "INFY", ex_date = 2015-06-15, kind = "dividend", cash = 29.5 },
+  { symbol = "RAINBOWPAP", ex_date = 2015-09-16, kind = "dividend", cash = 0.2 },
+  { symbol = "CAPLIPOINT", ex_date = 2015-10-29, kind = "dividend", cash = 5.0 },
+  { symbol = "SONATSOFTW", ex_date = 2015-11-10, kind = "dividend", cash = 3.5 },
+  { symbol = "APOLLOHOSP", ex_date = 2016-03-22, kind = "dividend", cash = 6.0 },
+  { symbol = "SINTEX", ex_date = 2016-08-08, kind = "dividend", cash = 0.7 },
+  { symbol = "RELAXO", ex_date = 2017-09-13, kind = "dividend", cash = 1.0 },
+  { symbol = "ICICIPRULI", ex_date = 2017-11-02, kind = "dividend", cash = 3.4 },
+  { symbol = "HATSUN", ex_date = 2018-05-31, kind = "dividend", cash = 3.0 },
+  { symbol = "AVANTIFEED", ex_date = 2018-07-30, kind = "dividend", cash = 6.0 },
+  { symbol = "MOIL", ex_date = 2018-09-12, kind = "dividend", cash = 2.5 },
+  { symbol = "HIMATSEIDE", ex_date = 2019-09-13, kind = "dividend", cash = 5.0 },
+  { symbol = "TCS", ex_date = 2019-10-17, kind = "dividend", cash = 45.0 },
+  { symbol = "GOODYEAR", ex_date = 2020-12-14, kind = "dividend", cash = 80.0 },
+  { symbol = "CANTABIL", ex_date = 2021-02-12, kind = "dividend", cash = 1.0 },
+  { symbol = "DEEPAKNTR", ex_date = 2021-07-20, kind = "dividend", cash = 5.5 },
+  { symbol = "REDINGTON", ex_date = 2021-08-03, kind = "dividend", cash = 11.6 },
+  { symbol = "MRF", ex_date = 2021-08-04, kind = "dividend", cash = 144.0 },
+  { symbol = "CRISIL", ex_date = 2022-03-30, kind = "dividend", cash = 22.0 },
+  { symbol = "SANOFI", ex_date = 2022-04-12, kind = "dividend", cash = 490.0 },
+  { symbol = "KPIGREEN", ex_date = 2022-05-12, kind = "dividend", cash = 2.1 },
+  { symbol = "ZFCVINDIA", ex_date = 2022-07-07, kind = "dividend", cash = 12.0 },
+  { symbol = "PDSL", ex_date = 2022-07-21, kind = "dividend", cash = 23.85 },
+  { symbol = "ZUARIIND", ex_date = 2022-09-20, kind = "dividend", cash = 1.0 },
+  { symbol = "TRU", ex_date = 2022-09-21, kind = "dividend", cash = 0.01 },
+  { symbol = "PATANJALI", ex_date = 2022-09-23, kind = "dividend", cash = 5.0 },
+  { symbol = "PDSL", ex_date = 2022-11-17, kind = "dividend", cash = 2.5 },
+  { symbol = "SHRIRAMFIN", ex_date = 2023-01-03, kind = "dividend", cash = 15.0 },
+  { symbol = "SHRADHA", ex_date = 2023-01-20, kind = "dividend", cash = 2.0 },
+  { symbol = "360ONE", ex_date = 2023-01-30, kind = "dividend", cash = 17.0 },
+  { symbol = "360ONE", ex_date = 2023-05-12, kind = "dividend", cash = 4.0 },
+  { symbol = "SHRIRAMFIN", ex_date = 2023-06-16, kind = "dividend", cash = 20.0 },
+  { symbol = "MOL", ex_date = 2023-06-20, kind = "dividend", cash = 1.4 },
+  { symbol = "KPIL", ex_date = 2023-07-06, kind = "dividend", cash = 7.0 },
+  { symbol = "ZFCVINDIA", ex_date = 2023-07-07, kind = "dividend", cash = 13.0 },
+  { symbol = "PDSL", ex_date = 2023-07-24, kind = "dividend", cash = 2.6 },
+  { symbol = "360ONE", ex_date = 2023-07-28, kind = "dividend", cash = 4.0 },
+  { symbol = "SHREYANIND", ex_date = 2023-08-03, kind = "dividend", cash = 5.0 },
+  { symbol = "TIPSINDLTD", ex_date = 2023-08-04, kind = "dividend", cash = 1.5 },
+  { symbol = "NDLVENTURE", ex_date = 2023-08-25, kind = "dividend", cash = 2.0 },
+  { symbol = "MARATHON", ex_date = 2023-09-18, kind = "dividend", cash = 1.0 },
+  { symbol = "ORIENTCER", ex_date = 2023-09-18, kind = "dividend", cash = 0.25 },
+  { symbol = "PATANJALI", ex_date = 2023-09-21, kind = "dividend", cash = 6.0 },
+  { symbol = "ATAM", ex_date = 2023-09-22, kind = "dividend", cash = 1.5 },
+  { symbol = "TITAGARH", ex_date = 2023-09-22, kind = "dividend", cash = 0.5 },
+  { symbol = "UCAL", ex_date = 2023-09-22, kind = "dividend", cash = 2.0 },
+  { symbol = "SEMAC", ex_date = 2023-10-19, kind = "dividend", cash = 5.0 },
+  { symbol = "SHRIRAMFIN", ex_date = 2023-11-06, kind = "dividend", cash = 20.0 },
+  { symbol = "360ONE", ex_date = 2023-11-10, kind = "dividend", cash = 4.0 },
+  { symbol = "ARE&M", ex_date = 2023-11-10, kind = "dividend", cash = 4.8 },
+  { symbol = "PDSL", ex_date = 2023-11-15, kind = "dividend", cash = 1.6 },
+  { symbol = "360ONE", ex_date = 2024-01-29, kind = "dividend", cash = 4.5 },
+  { symbol = "SHRIRAMFIN", ex_date = 2024-02-06, kind = "dividend", cash = 10.0 },
+  { symbol = "WEL", ex_date = 2024-03-14, kind = "dividend", cash = 1.0 },
+  { symbol = "PATANJALI", ex_date = 2024-03-21, kind = "dividend", cash = 6.0 },
+  { symbol = "GPTHEALTH", ex_date = 2024-04-02, kind = "dividend", cash = 1.0 },
+  { symbol = "SUNCLAY", ex_date = 2024-04-04, kind = "dividend", cash = 5.15 },
+  { symbol = "360ONE", ex_date = 2024-05-02, kind = "dividend", cash = 3.5 },
+  { symbol = "AEGISLOG", ex_date = 2024-06-26, kind = "dividend", cash = 2.0 },
+  { symbol = "GHCLTEXTIL", ex_date = 2024-07-01, kind = "dividend", cash = 0.5 },
+  { symbol = "UNITDSPR", ex_date = 2024-07-12, kind = "dividend", cash = 5.0 },
+  { symbol = "UTKARSHBNK", ex_date = 2024-07-12, kind = "dividend", cash = 0.5 },
+  { symbol = "ZFCVINDIA", ex_date = 2024-07-15, kind = "dividend", cash = 17.0 },
+  { symbol = "GPTHEALTH", ex_date = 2024-07-18, kind = "dividend", cash = 1.5 },
+  { symbol = "PDSL", ex_date = 2024-07-19, kind = "dividend", cash = 3.15 },
+  { symbol = "HAPPYFORGE", ex_date = 2024-07-22, kind = "dividend", cash = 4.0 },
+  { symbol = "SHRIRAMFIN", ex_date = 2024-07-23, kind = "dividend", cash = 15.0 },
+  { symbol = "GLOSTERLTD", ex_date = 2024-08-02, kind = "dividend", cash = 20.0 },
+  { symbol = "360ONE", ex_date = 2024-08-07, kind = "dividend", cash = 2.5 },
+  { symbol = "RKSWAMY", ex_date = 2024-08-09, kind = "dividend", cash = 2.0 },
+  { symbol = "LFIC", ex_date = 2024-08-14, kind = "dividend", cash = 4.0 },
+  { symbol = "BHARTIHEXA", ex_date = 2024-08-16, kind = "dividend", cash = 4.0 },
+  { symbol = "CAPITALSFB", ex_date = 2024-08-16, kind = "dividend", cash = 1.2 },
+  { symbol = "MUFTI", ex_date = 2024-08-21, kind = "dividend", cash = 0.5 },
+  { symbol = "RPTECH", ex_date = 2024-08-23, kind = "dividend", cash = 1.0 },
+  { symbol = "KRYSTAL", ex_date = 2024-09-02, kind = "dividend", cash = 1.5 },
+  { symbol = "LANCORHOL", ex_date = 2024-09-02, kind = "dividend", cash = 0.2 },
+  { symbol = "MEDIASSIST", ex_date = 2024-09-06, kind = "dividend", cash = 4.0 },
+  { symbol = "BEML", ex_date = 2024-09-13, kind = "dividend", cash = 15.5 },
+  { symbol = "RUBFILA", ex_date = 2024-09-13, kind = "dividend", cash = 1.2 },
+  { symbol = "MANCREDIT", ex_date = 2024-09-17, kind = "dividend", cash = 0.6 },
+  { symbol = "PVSL", ex_date = 2024-09-17, kind = "dividend", cash = 0.5 },
+  { symbol = "WEL", ex_date = 2024-09-17, kind = "dividend", cash = 1.0 },
+  { symbol = "BALUFORGE", ex_date = 2024-09-20, kind = "dividend", cash = 0.15 },
+  { symbol = "GOPAL", ex_date = 2024-09-20, kind = "dividend", cash = 0.25 },
+  { symbol = "ATAM", ex_date = 2024-09-23, kind = "dividend", cash = 0.75 },
+  { symbol = "CEIGALL", ex_date = 2024-09-23, kind = "dividend", cash = 0.5 },
+  { symbol = "GOPAL", ex_date = 2024-10-22, kind = "dividend", cash = 1.0 },
+  { symbol = "TIPSMUSIC", ex_date = 2024-10-24, kind = "dividend", cash = 2.0 },
+  { symbol = "PATANJALI", ex_date = 2024-11-04, kind = "dividend", cash = 8.0 },
+  { symbol = "ALLDIGI", ex_date = 2024-11-06, kind = "dividend", cash = 30.0 },
+  { symbol = "SHRIRAMFIN", ex_date = 2024-11-07, kind = "dividend", cash = 22.0 },
+  { symbol = "PDSL", ex_date = 2024-11-12, kind = "dividend", cash = 1.65 },
+  { symbol = "VEEDOL", ex_date = 2024-11-22, kind = "dividend", cash = 20.0 },
+  { symbol = "GPTHEALTH", ex_date = 2024-11-28, kind = "dividend", cash = 1.0 },
+  { symbol = "INDOUS", ex_date = 2024-12-03, kind = "dividend", cash = 0.25 },
+  { symbol = "SHRIRAMFIN", ex_date = 2025-01-31, kind = "dividend", cash = 2.5 },
+  { symbol = "WEL", ex_date = 2025-02-07, kind = "dividend", cash = 0.1 },
+  { symbol = "VEEDOL", ex_date = 2025-02-13, kind = "dividend", cash = 12.0 },
+  { symbol = "AGIIL", ex_date = 2025-03-19, kind = "dividend", cash = 0.5 },
+  { symbol = "SUNCLAY", ex_date = 2025-03-27, kind = "dividend", cash = 4.75 },
+  { symbol = "HEXT", ex_date = 2025-04-15, kind = "dividend", cash = 5.75 },
+  { symbol = "SANOFICONR", ex_date = 2025-04-17, kind = "dividend", cash = 55.0 },
+  { symbol = "360ONE", ex_date = 2025-04-29, kind = "dividend", cash = 6.0 },
+  { symbol = "ACMESOLAR", ex_date = 2025-05-02, kind = "dividend", cash = 0.2 },
+  { symbol = "PATANJALI", ex_date = 2026-08-21, kind = "dividend", cash = 2.3 },
+  { symbol = "RADIANTCMS", ex_date = 2026-09-10, kind = "dividend", cash = 2.5 },
+]

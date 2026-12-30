@@ -194,3 +194,11 @@ ADJUSTED_FROM: Final = PR_START
 NOTICE_RULES_VERSION: Final = 2
 # The same terms again within this many days of a notice NSE dropped early: the action was moved, not repeated.
 ACTION_MOVED_MAX_DAYS: Final = 30
+
+# Adjusted prices (lake/research.py), checked on every price from 2010 to 2026 (2026-12-30).
+ENTITLEMENT_SYMBOL: Final = r"-RE\d*$"  # ALPHA-RE, ALPHA-RE1: the right to buy new shares, traded for some days
+DAILY_BAND: Final = 0.20  # NSE's widest daily price band
+SPELL_MAX_DAYS_AWAY: Final = 90  # calendar days without a trade; after more, a company starts afresh
+JUMP_DOWN: Final = 0.79  # just beyond the daily band
+JUMP_UP: Final = 1.26
+JUMP_MIN_RUPEES: Final = 0.5  # below this, a few ticks of a penny share would count

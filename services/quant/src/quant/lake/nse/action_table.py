@@ -11,6 +11,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from functools import cache
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -21,11 +22,14 @@ from quant.errors import AppError
 from quant.lake.calendars import sessions_between
 from quant.lake.constants import Market
 from quant.lake.guards import SizeStatus, assess_size
+from quant.lake.nse.action_fixes import apply_fixes, load_action_fixes
 from quant.lake.nse.actions import ActionResult, build_actions
 from quant.lake.nse.constants import ACTION_REVIEWS_KEY, ACTIONS_DATASET, ACTIONS_JOB, ACTIONS_KEY
-from quant.lake.nse.identity import HistoryRow
+from quant.lake.nse.face_values import price_rights, read_face_values
+from quant.lake.nse.identity import HistoryRow, Tickers
 from quant.lake.nse.instrument_table import HISTORY_KEY
-from quant.lake.nse.notice_table import Calendar, load_notices, pr_days
+from quant.lake.nse.notice_table import Calendar, PrDays, load_notices, pr_days
+from quant.lake.nse.urls import pr_file
 from quant.lake.runs import RunRecord, record_run
 from quant.lake.snapshots import snapshot
 from quant.lake.storage import R2Storage
@@ -84,9 +88,26 @@ def update_actions(
         get_logger().warning(LogEvent.NSE_ACTIONS_NO_FILES, msg="No PR file is in raw/ yet: no corporate actions built")
         return ActionTableResult(0, {})
     notices = load_notices(store, days, set(years))
-    result = build_actions(notices, [HistoryRow(**row) for row in read_rows(store, HISTORY_KEY)])
+    history = [HistoryRow(**row) for row in read_rows(store, HISTORY_KEY)]
+    result = build_actions(notices, history)
+    tickers = Tickers(history)
+    apply_fixes(result, load_action_fixes(), tickers)
+    _price_rights(store, result, days, tickers)
     _write(store, result, days.through, run_id)
     return _finished(store, result, len(notices), days.through, run_id=run_id, now=now)
+
+
+def _price_rights(store: R2Storage, result: ActionResult, days: PrDays, tickers: Tickers) -> None:
+    @cache
+    def listed(day: date) -> dict[str, float]:
+        return read_face_values(store.get_bytes(pr_file(day).raw_key), day) if day in days.stored else {}
+
+    newest = {tickers.on(symbol, days.through): face for symbol, face in listed(days.through).items()}
+    price_rights(
+        result,
+        now=lambda action: newest.get(action.instrument_id),
+        then=lambda action: listed(action.ex_date).get(action.symbol),
+    )
 
 
 def _write(store: R2Storage, result: ActionResult, through: date, run_id: str) -> None:
