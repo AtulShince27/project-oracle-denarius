@@ -4,7 +4,7 @@ Every day's file repeats the actions still to come, and NSE corrects or withdraw
 the ex-date. So a notice is taken only from the file of its own ex-date (or, when that day had
 no session, the last session's file before it): what NSE listed that morning is what happened.
 Tested on all 4,188 files (2026-12-30): 1,379 actions dropped out before their ex-date and
-2,523 changed wording, and only 5, all meetings, first appeared after it.
+2,523 changed wording, and only 5, all meetings, first appeared after it (kept, for review).
 
 A few notices have no ex-date (mostly mergers, capital reductions and consolidations, when the
 old shares stop trading). They are kept with their record date, for review.
@@ -46,20 +46,21 @@ class Notice:
 
 
 def read_notices(data: bytes, day: date) -> list[Notice] | None:
-    """Every share notice in `day`'s file; None when NSE's file is empty (it was on 2022-01-10)."""
+    """Every share notice in `day`'s file; None when NSE's file has no rows (as on 2022-01-10)."""
     text = _member_text(data, day)
     if not text.strip():
         return None
     notices: list[Notice] = []
+    rows = 0
     for number, fields in enumerate(csv.reader(io.StringIO(text), quoting=csv.QUOTE_NONE), start=1):
         if number == 1:
             if [name.strip().upper() for name in fields] != COLUMNS:
                 raise _unknown(day, f"unexpected columns {fields}")
             continue
-        if not fields or fields[SERIES].strip() not in ACTION_SERIES:
-            continue
-        notices.append(_notice(fields, day, number))
-    return notices
+        rows += bool(fields)
+        if fields and fields[SERIES].strip() in ACTION_SERIES:
+            notices.append(_notice(fields, day, number))
+    return notices if rows else None  # a real file always lists something; the smallest has 25 rows
 
 
 def due(notices: list[Notice], day: date, next_session: date) -> list[Notice]:

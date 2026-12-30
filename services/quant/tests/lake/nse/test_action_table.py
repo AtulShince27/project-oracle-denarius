@@ -13,7 +13,7 @@ from quant.constants.errors import ErrorCode
 from quant.errors import AppError
 from quant.lake.constants import EXIT_FAILED, EXIT_OK, SIZE_STOP_BYTES
 from quant.lake.nse import backfill
-from quant.lake.nse.action_table import actions_through, update_actions
+from quant.lake.nse.action_table import ActionTableResult, actions_through, update_actions
 from quant.lake.nse.constants import ACTION_REVIEWS_KEY, ACTIONS_KEY, NOTICES_KEY_TEMPLATE
 from quant.lake.nse.instrument_table import HISTORY_KEY, HISTORY_SCHEMA
 from quant.lake.nse.update import Gate, check_latest
@@ -29,6 +29,16 @@ __all__ = ["no_owner_overrides"]
 
 D2014, MON, TUE, WED = date(2014, 12, 31), date(2015, 3, 9), date(2015, 3, 10), date(2015, 3, 11)
 RUN = "20261211T120000Z-aaaaaaaa"
+LATER_RUN = "20261212T120000Z-bbbbbbbb"
+
+
+def calendar(first: date, last: date) -> list[date]:
+    """These made-up days are the only sessions there are."""
+    return [day for day in (D2014, MON, TUE, WED, date(2015, 3, 12)) if first <= day <= last]
+
+
+def update(storage: R2Storage, years: list[int], run_id: str = RUN) -> ActionTableResult:
+    return update_actions(storage, years, run_id=run_id, now=NOW, calendar=calendar)
 
 
 def store_pr(storage: R2Storage, day: date, rows: Sequence[tuple[date, str]] | None) -> None:
@@ -65,7 +75,7 @@ def lake(storage: R2Storage) -> R2Storage:
 
 
 def test_actions_come_from_every_year_each_from_its_ex_date_s_own_file(lake: R2Storage) -> None:
-    result = update_actions(lake, [2014, 2015], run_id=RUN, now=NOW)
+    result = update(lake, [2014, 2015])
     assert purposes(lake) == [
         (D2014, "BONUS 1:1"),
         (MON, "DIV - RS 2 PER SH"),  # not the 9 rupees listed in December
@@ -76,7 +86,7 @@ def test_actions_come_from_every_year_each_from_its_ex_date_s_own_file(lake: R2S
 
 
 def test_years_never_read_before_are_filled_in_without_asking(lake: R2Storage) -> None:
-    update_actions(lake, [2015], run_id=RUN, now=NOW)
+    update(lake, [2015])
     assert len(purposes(lake)) == 3
     assert {key for key, _ in lake.list_objects("clean/corporate_actions/")} == {
         ACTIONS_KEY,
@@ -87,9 +97,9 @@ def test_years_never_read_before_are_filled_in_without_asking(lake: R2Storage) -
 
 
 def test_a_finished_year_is_not_read_again(lake: R2Storage) -> None:
-    update_actions(lake, [2015], run_id=RUN, now=NOW)
+    update(lake, [2015])
     store_pr(lake, D2014, [(D2014, "BONUS 5:1")])
-    update_actions(lake, [2015], run_id="20261212T120000Z-bbbbbbbb", now=NOW)
+    update(lake, [2015], LATER_RUN)
     assert purposes(lake)[0] == (D2014, "BONUS 1:1")
 
 
@@ -97,30 +107,61 @@ def test_an_empty_nse_file_falls_back_to_the_session_before_it(
     lake: R2Storage, capsys: pytest.CaptureFixture[str]
 ) -> None:
     store_pr(lake, TUE, None)
-    update_actions(lake, [2015], run_id=RUN, now=NOW)
+    update(lake, [2015])
     assert purposes(lake)[-1] == (TUE, "DIV - RS 8 PER SH")
     assert "lake.nse.actions.empty_file" in capsys.readouterr().out
 
 
+def test_a_missing_file_leaves_a_gap_the_gate_can_see_never_stale_terms(
+    lake: R2Storage, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lake.delete(pr_file(TUE).raw_key)
+    store_pr(lake, WED, [(WED, "BONUS 1:2")])
+    update(lake, [2015])
+    assert [day for day, _ in purposes(lake)] == [D2014, MON, WED]  # Tuesday's 8 rupees stood in Monday's file only
+    assert actions_through(lake) == MON
+    out = capsys.readouterr().out
+    assert "lake.nse.actions.files_missing" in out and "2015-03-10" in out
+    store_pr(lake, TUE, [(TUE, "DIV - RS 3 PER SH")])
+    update(lake, [2015], LATER_RUN)
+    assert (TUE, "DIV - RS 3 PER SH") in purposes(lake)
+    assert actions_through(lake) == WED
+
+
+def test_a_finished_year_is_read_again_when_raw_has_more_files_than_before(lake: R2Storage) -> None:
+    lake.delete(pr_file(MON).raw_key)
+    update(lake, [2015])
+    store_pr(lake, MON, [(MON, "DIV - RS 2 PER SH")])
+    update(lake, [2014], LATER_RUN)  # 2015 is not asked for
+    assert (MON, "DIV - RS 2 PER SH") in purposes(lake)
+
+
+def test_an_action_first_listed_after_its_ex_date_is_for_review(lake: R2Storage) -> None:
+    lines = f"EQ,BETATEST,Beta Test Ltd, , , ,{TUE:%d/%m/%Y}, , ,BONUS 7:1"
+    lake.put_bytes(pr_file(WED).raw_key, zipped(BC_HEADER, lines, member="Bc110315.csv"))
+    update(lake, [2015])
+    late = [row for row in rows(lake, ACTION_REVIEWS_KEY) if row["reason"] == "listed_late"]
+    assert [(row["symbol"], row["ex_date"]) for row in late] == [("BETATEST", TUE)]
+
+
 def test_an_empty_first_file_of_a_year_falls_back_to_the_year_before(lake: R2Storage) -> None:
     store_pr(lake, MON, None)
-    update_actions(lake, [2015], run_id=RUN, now=NOW)
+    update(lake, [2015])
     assert (MON, "DIV - RS 9 PER SH") in purposes(lake)
 
 
 def test_the_table_knows_which_session_it_reaches(lake: R2Storage) -> None:
     assert actions_through(lake) is None
-    update_actions(lake, [2015], run_id=RUN, now=NOW)
+    update(lake, [2015])
     assert actions_through(lake) == TUE
 
 
 def test_the_old_tables_are_kept_as_a_snapshot_and_the_run_is_recorded(lake: R2Storage) -> None:
-    update_actions(lake, [2015], run_id=RUN, now=NOW)
+    update(lake, [2015])
     old = lake.get_bytes(ACTIONS_KEY)
-    later = "20261212T120000Z-bbbbbbbb"
     store_pr(lake, WED, [(WED, "BONUS 1:2")])
-    update_actions(lake, [2015], run_id=later, now=NOW)
-    assert lake.get_bytes(f"snapshots/{later}/{ACTIONS_KEY}") == old
+    update_actions(lake, [2015], run_id=LATER_RUN, now=NOW, calendar=calendar)
+    assert lake.get_bytes(f"snapshots/{LATER_RUN}/{ACTIONS_KEY}") == old
     assert len([key for key, _ in lake.list_objects("runs/") if "nse_actions" in key]) == 2
 
 

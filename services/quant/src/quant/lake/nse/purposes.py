@@ -30,6 +30,7 @@ class Reading:
     effects: list[Effect] = field(default_factory=list)
     problem: str | None = None
     possibly_cut: bool = False  # the text fills NSE's field and ends in a number: digits may be missing
+    dividends: frozenset[str] = frozenset()  # which dividends it names, with or without an amount
 
 
 NO_AMOUNT = "a dividend without an amount"
@@ -42,18 +43,19 @@ class _UnclearError(Exception):
 def classify(purpose: str) -> Reading:
     """Every price effect in `purpose`, or none and a problem for review."""
     text = _tidy(purpose)
+    effects: list[Effect] = []
     try:
-        effects = _read(text)
+        if (words.BONUS_WORD.search(text) or words.RIGHTS_WORD.search(text)) and words.OTHER_SECURITY.search(text):
+            raise _UnclearError("bonus or rights in another security, such as debentures")
+        for step in (_take_bonus, _take_rights, _take_face_change):
+            text, found = step(text)
+            effects += found
+        effects += _named_and_cash(text)
+        _check_words(text, effects)
     except _UnclearError as err:
-        return Reading(problem=str(err))
+        return Reading(problem=str(err), dividends=_dividend_names(text))
     cut = bool(effects) and len(purpose.strip()) >= PURPOSE_MAX_LENGTH and purpose.rstrip()[-1:].isdigit()
-    return Reading(effects, possibly_cut=cut)
-
-
-def dividend_names(purpose: str) -> frozenset[str]:
-    """Which dividends a purpose names: interim, special, or (when it says neither) final."""
-    named = {name for name, pattern in words.DIVIDEND_NAMES if pattern.search(purpose.upper())}
-    return frozenset(named or {"final"})
+    return Reading(effects, possibly_cut=cut, dividends=_dividend_names(text))
 
 
 def _tidy(purpose: str) -> str:
@@ -62,23 +64,33 @@ def _tidy(purpose: str) -> str:
     return re.sub(r"(RS|RE)\.\s*(?=\d)", r"\1 ", text)
 
 
-def _read(text: str) -> list[Effect]:
-    if (words.BONUS_WORD.search(text) or words.RIGHTS_WORD.search(text)) and words.OTHER_SECURITY.search(text):
-        raise _UnclearError("bonus or rights in another security, such as debentures")
-    effects: list[Effect] = []
-    for step in (_take_bonus, _take_rights, _take_face_change):
-        text, found = step(text)
-        effects += found
-    named = next((Effect(kind) for kind, pattern in words.NAMED if pattern.search(text)), None)
-    if named:
-        effects.append(named)
+def _named_and_cash(text: str) -> list[Effect]:
+    """What is left after ratios and face values: one event named by a word, and the dividend."""
+    effects = [Effect(kind) for kind, pattern in words.NAMED if pattern.search(text)][:1]
     if words.DIVIDEND.search(text):
         effects.append(Effect(Kind.DIVIDEND, cash=_cash(text)))
     elif re.search(r"\d", text):
         raise _UnclearError("a number whose meaning is not clear")
-    if not effects and not words.NO_EFFECT.search(text):
-        raise _UnclearError("wording not recognised")
     return effects
+
+
+def _check_words(text: str, effects: list[Effect]) -> None:
+    """Nothing may be left unexplained: an unknown word could be a misspelt action."""
+    found = words.WORD.findall(text)
+    unknown = [word for word in found if word not in (words.EFFECT_WORDS if effects else words.NOTICE_WORDS)]
+    if unknown or not (found or effects):
+        raise _UnclearError(f"wording not recognised: {' '.join(unknown) or 'no text'}")
+    if effects and words.CANCELLED.search(text):
+        raise _UnclearError("an action marked as cancelled, withdrawn or postponed")
+
+
+def _dividend_names(text: str) -> frozenset[str]:
+    """Which dividends are named: interim, special, or final (also when nothing says which)."""
+    if not words.DIVIDEND.search(text):
+        return frozenset()
+    named = {name for name, pattern in words.DIVIDEND_NAMES if pattern.search(text)}
+    amounts = re.findall(words.NUMBER, words.ORDINAL.sub("", text))
+    return frozenset(named | ({"final"} if not named or len(amounts) > len(named) else set()))
 
 
 def _take_bonus(text: str) -> tuple[str, list[Effect]]:
@@ -115,6 +127,8 @@ def _take_face_change(text: str) -> tuple[str, list[Effect]]:
 
 
 def _cash(text: str) -> float:
+    if words.NOT_RUPEES.search(text):
+        raise _UnclearError("a number whose meaning is not clear beside a dividend")
     if any(float(amount) >= RE_MAX for amount in words.RE_AMOUNT.findall(text)):
         raise _UnclearError("a dividend in Re (one rupee) with a larger amount")
     amounts = [float(amount) for amount in re.findall(words.NUMBER, words.ORDINAL.sub("", text))]

@@ -102,5 +102,7 @@ def test_two_corporate_actions_files_in_one_zip_are_refused() -> None:
 
 
 def test_an_empty_file_is_told_apart_from_one_with_nothing_due() -> None:
+    bond = "N1,BONDTEST,Bond Test Ltd, , , ,06/03/2015, , ,INTEREST PAYMENT"
     assert read_notices(zipped("", member="Bc060315.csv"), FRI) is None
-    assert read_notices(zipped(BC_HEADER, member="Bc060315.csv"), FRI) == []
+    assert read_notices(zipped(BC_HEADER, member="Bc060315.csv"), FRI) is None  # NSE always lists something
+    assert read_notices(zipped(BC_HEADER, bond, member="Bc060315.csv"), FRI) == []

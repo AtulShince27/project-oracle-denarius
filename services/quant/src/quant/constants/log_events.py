@@ -57,6 +57,7 @@ class LogEvent(StrEnum):
     NSE_BENCHMARK_FAILED = "lake.nse.benchmark.failed"
     NSE_ACTIONS_YEAR_READ = "lake.nse.actions.year_read"
     NSE_ACTIONS_EMPTY_FILE = "lake.nse.actions.empty_file"
+    NSE_ACTIONS_FILES_MISSING = "lake.nse.actions.files_missing"
     NSE_ACTIONS_NO_FILES = "lake.nse.actions.no_files"
     NSE_ACTIONS_SUCCEEDED = "lake.nse.actions.succeeded"
     NSE_ACTIONS_FAILED = "lake.nse.actions.failed"

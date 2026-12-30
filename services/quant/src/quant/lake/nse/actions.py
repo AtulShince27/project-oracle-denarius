@@ -16,13 +16,14 @@ from quant.lake.nse.constants import ACTION_LINK_MAX_DAYS, ACTION_SERIES, ACTION
 from quant.lake.nse.identity import HistoryRow
 from quant.lake.nse.notices import Notice
 from quant.lake.nse.purpose_words import Kind
-from quant.lake.nse.purposes import NO_AMOUNT, Reading, classify, dividend_names
+from quant.lake.nse.purposes import NO_AMOUNT, Reading, classify
 
 
 class Reason(StrEnum):
     UNCLEAR = "unclear"  # the purpose could not be read
     CONFLICT = "conflict"  # two notices for one day disagree
     NO_EX_DATE = "no_ex_date"
+    LISTED_LATE = "listed_late"  # NSE first listed it after its ex-date
     NOT_LINKED = "not_linked"  # no single instrument held the ticker that day
 
 
@@ -70,8 +71,11 @@ def build_actions(notices: Iterable[Notice], history: Sequence[HistoryRow]) -> A
             listings[row.symbol].append(row)
     dated: dict[tuple[date, str], set[str]] = defaultdict(set)
     undated: dict[tuple[str, str, date | None], date] = {}
+    late: dict[tuple[date, str], set[str]] = defaultdict(set)
     for item in notices:
-        if item.ex_date is not None:
+        if item.ex_date is not None and item.file_day > item.ex_date:
+            late[(item.ex_date, item.symbol)].add(item.purpose)
+        elif item.ex_date is not None:
             dated[(item.ex_date, item.symbol)].add(item.purpose)
         else:
             key = (item.symbol, item.purpose, item.record_date)
@@ -79,6 +83,7 @@ def build_actions(notices: Iterable[Notice], history: Sequence[HistoryRow]) -> A
     result = ActionResult()
     for (ex_date, symbol), purposes in sorted(dated.items()):
         _one_day(symbol, ex_date, sorted(purposes), listings[symbol], result)
+    _late_reviews(late, listings, result)
     _undated_reviews(undated, dated, listings, result)
     return result
 
@@ -95,9 +100,15 @@ def _one_day(symbol: str, ex_date: date, purposes: list[str], listings: list[His
     if instrument is None:
         review(Reason.NOT_LINKED, " + ".join(purposes), f"no single instrument traded as {symbol} around {ex_date}")
         return
-    has_amount = any(effect.kind is Kind.DIVIDEND for _, reading in reads for effect in reading.effects)
+    paid = {
+        name
+        for _, reading in reads
+        if any(effect.kind is Kind.DIVIDEND for effect in reading.effects)
+        for name in reading.dividends
+    }
     for purpose, reading in reads:
-        if reading.problem and not (reading.problem == NO_AMOUNT and has_amount):
+        # "INTERIM DIVIDEND" beside "INT DIV - RS 5" is the same dividend, and the other notice has its amount.
+        if reading.problem and not (reading.problem == NO_AMOUNT and reading.dividends <= paid):
             review(Reason.UNCLEAR, purpose, reading.problem)
     for kind in Kind:
         of_kind = [(p, r) for p, r in reads if any(effect.kind is kind for effect in r.effects)]
@@ -133,7 +144,7 @@ def _merged(kind: Kind, reads: list[Read], blank: Action) -> Action | None:
 
 def _separate(reads: list[Read]) -> bool:
     """Whether every notice names its own dividend (final, interim, special): then all of them are paid."""
-    names = [name for purpose, _ in reads for name in dividend_names(purpose)]
+    names = [name for _, reading in reads for name in reading.dividends]
     return len(reads) > 1 and len(names) == len(set(names))
 
 
@@ -149,6 +160,20 @@ def _instrument(listings: list[HistoryRow], day: date) -> str | None:
         or 0 < (row.valid_from - day).days <= ACTION_LINK_MAX_DAYS
     }
     return near.pop() if len(near) == 1 else None
+
+
+def _late_reviews(
+    late: dict[tuple[date, str], set[str]], listings: dict[str, list[HistoryRow]], result: ActionResult
+) -> None:
+    for (ex_date, symbol), purposes in sorted(late.items()):
+        for purpose in sorted(purposes):
+            reading = classify(purpose)
+            if reading.effects or reading.problem:
+                instrument = _instrument(listings[symbol], ex_date)
+                detail = "NSE first listed this after its ex-date"
+                result.reviews.append(
+                    ActionReview(Reason.LISTED_LATE, symbol, instrument, ex_date, None, purpose, detail)
+                )
 
 
 def _undated_reviews(

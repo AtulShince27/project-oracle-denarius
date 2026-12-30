@@ -68,6 +68,26 @@ def test_one_dividend_with_two_amounts_is_for_review() -> None:
     assert "0.05" in review.purpose and "0.50" in review.purpose
 
 
+@pytest.mark.parametrize("other", ["INTERIM DIVIDEND", "SPECIAL DIVIDEND"])
+def test_a_different_dividend_without_an_amount_is_not_lost(other: str) -> None:
+    actions, (review,) = build("AGM/DIV-RS 5 PER SHARE", other)
+    assert [a.cash for a in actions] == [5]
+    assert (review.reason, review.purpose) == (Reason.UNCLEAR, other)
+
+
+def test_a_combined_dividend_and_one_of_its_parts_are_not_counted_twice() -> None:
+    actions, (review,) = build("DIV-FIN RS 2+SPL RS 3", "AGM/DIV-RS 2 PER SHARE")
+    assert actions == []
+    assert review.reason is Reason.CONFLICT
+
+
+def test_a_notice_first_listed_after_its_ex_date_is_for_review() -> None:
+    late = Notice("ALPHATEST", "EQ", EX, None, date(2015, 3, 11), "BONUS 7:1")
+    result = build_actions([late], [ALPHA])
+    assert result.actions == []
+    assert [(r.reason, r.ex_date) for r in result.reviews] == [(Reason.LISTED_LATE, EX)]
+
+
 def test_two_different_bonus_ratios_on_one_day_are_for_review() -> None:
     actions, (review,) = build("BONUS 1:1", "BONUS 1:2")
     assert actions == []

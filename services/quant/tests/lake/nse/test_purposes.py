@@ -107,6 +107,7 @@ def test_several_actions_in_one_purpose_are_all_read() -> None:
         ("SCHEME OF ARRANGEMENT", Kind.SCHEME),
         ("SCHEME OF AMALGAMATION", Kind.SCHEME),
         ("MERGER", Kind.SCHEME),
+        ("AGM/ARRANGEMENT", Kind.SCHEME),
         ("CAPITAL REDUCTION", Kind.CAPITAL_REDUCTION),
         ("CAP RED", Kind.CAPITAL_REDUCTION),
         ("BUY BACK", Kind.BUYBACK),
@@ -147,6 +148,15 @@ def test_notices_with_no_money_or_shares_attached_have_no_effect(text: str) -> N
         ("CHANGE IN ATTRIBUTE", "not recognised"),
         ("AGM/DI-RS 5 PER SHARE", "number"),  # a misspelt dividend must not pass as a plain meeting
         ("BON 1:1/DI-RS 5", "number"),
+        ("DIV RS 1,250 PER SHARE", "number"),
+        ("DIVIDEND - 20%", "number"),
+        ("DIV RS 5/RIGTHS 1:4@PRM 9", "number"),
+        ("BOUNS 1:1/DIV RS 5", "number"),
+        ("BOUNS/DIV RS 5", "BOUNS"),  # a word it does not know could be anything
+        ("AGM/BOUNS ISSUE", "BOUNS"),
+        ("AGM/TENDER OFFER", "TENDER"),
+        ("INT DIV-RS 5 CANCELLED", "cancelled"),
+        ("BONUS 1:1 WITHDRAWN", "cancelled"),
         ("", "not recognised"),
     ],
 )
@@ -161,3 +171,20 @@ def test_a_purpose_at_the_field_s_limit_ending_in_a_number_may_have_been_cut_off
     assert not classify("DIV - RS 8 PER SH").possibly_cut
     assert not classify("AGM/DIV-RS.1.50 PER SHARE").possibly_cut  # 25 characters, but the number is complete
     assert not classify("ANNUAL GENERAL MEETING").possibly_cut
+
+
+@pytest.mark.parametrize(
+    ("text", "names"),
+    [
+        ("AGM/DIV - RS 5 PER SH", {"final"}),
+        ("INTDIV - RS 5 PER SH", {"interim"}),
+        ("SPL DIV - RS 5 PER SH", {"special"}),
+        ("SPL INT DIV-RS.13.5 PR SH", {"special", "interim"}),
+        ("DIV-FIN RS 2+SPL RS 3", {"final", "special"}),
+        ("AGM/DIV 4+INT DIV 4.50", {"final", "interim"}),
+        ("DIV-RS 2/BONUS 1:1", {"final"}),
+        ("INTERIM DIVIDEND", {"interim"}),  # named even when the amount is missing
+    ],
+)
+def test_a_reading_names_the_dividends_it_covers(text: str, names: set[str]) -> None:
+    assert classify(text).dividends == names

@@ -11,6 +11,11 @@ import pyarrow.parquet as pq
 from quant.lake.storage import R2Storage
 
 
+def schema_of(**columns: pa.DataType) -> pa.Schema:
+    fields: list[pa.Field[Any]] = [pa.field(name, kind) for name, kind in columns.items()]
+    return pa.schema(fields)
+
+
 def to_parquet(rows: Sequence[object], schema: pa.Schema) -> bytes:
     """`rows` (dataclass instances whose fields match `schema`) as one Parquet file."""
     buffer = io.BytesIO()

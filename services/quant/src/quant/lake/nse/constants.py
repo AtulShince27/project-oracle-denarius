@@ -161,7 +161,8 @@ PROBE_INDEX_SPAN: Final = (date(2026, 12, 7), date(2026, 12, 10))
 # Shares, and shares on NSE's small-company platform (SM, and ST for trade-for-trade).
 ACTION_SERIES: Final = SHARE_SERIES | {"SM", "ST"}
 ACTIONS_PREFIX: Final = Prefix.CLEAN + "corporate_actions/market=IN/"
-NOTICES_KEY_TEMPLATE: Final = ACTIONS_PREFIX + "notices/year={year}.parquet"
+NOTICES_PREFIX: Final = ACTIONS_PREFIX + "notices/"
+NOTICES_KEY_TEMPLATE: Final = NOTICES_PREFIX + "year={year}.parquet"
 ACTIONS_KEY: Final = ACTIONS_PREFIX + "actions.parquet"
 ACTION_REVIEWS_KEY: Final = ACTIONS_PREFIX + "reviews.parquet"
 ACTIONS_JOB: Final = "nse_actions"
