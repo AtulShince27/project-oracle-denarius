@@ -168,8 +168,20 @@ ACTION_REVIEWS_KEY: Final = ACTIONS_PREFIX + "reviews.parquet"
 ACTIONS_JOB: Final = "nse_actions"
 ACTIONS_DATASET: Final = "nse_actions"
 ACTIONS_SOURCE: Final = "nse_pr"
-# An ex-date on which the stock did not trade links to the listing around it, if its last
+# A day on which the stock did not trade (an ex-date, an index change) links to the listing around it, if its last
 # trade before or first trade after is at most this many calendar days away.
 ACTION_LINK_MAX_DAYS: Final = 30
 # How far ahead to look for the session after the newest file; no NSE break lasts this long.
 NEXT_SESSION_SEARCH_DAYS: Final = 14
+
+# Nifty 50 members by date (milestone 3, task 4), from nse/index_changes.toml.
+INDEX_LIST_URL: Final = ARCHIVE_HOST + "/content/indices/ind_nifty50list.csv"
+MEMBERS_KEY: Final = Prefix.CLEAN + "index_members/market=IN/nifty50.parquet"
+MEMBERS_JOB: Final = "nse_members"
+MEMBERS_DATASET: Final = "nse_members_nifty50"
+# NSE may post its new list a few days before or after the change counts.
+INDEX_LIST_GRACE_DAYS: Final = 7
+# How long the members may go unchecked while NSE's list cannot be reached.
+INDEX_UNCHECKED_MAX_DAYS: Final = 30
+# How long NSE may list a company we do not: split-offs stay from a few days (TMCV, KWIL) to some weeks.
+INDEX_EXTRA_MAX_DAYS: Final = 60

@@ -28,6 +28,7 @@ class ErrorCode(StrEnum):
     LAKE_OVERRIDE_INVALID = "LAKE_OVERRIDE_INVALID"
     NSE_NO_CLEAN_YEARS = "NSE_NO_CLEAN_YEARS"
     BENCHMARK_CHECK_FAILED = "BENCHMARK_CHECK_FAILED"
+    INDEX_MEMBERS_INVALID = "INDEX_MEMBERS_INVALID"
 
 
 @dataclass(frozen=True)
@@ -117,5 +118,10 @@ ERROR_CATALOGUE: dict[ErrorCode, ErrorSpec] = {
         HTTPStatus.UNPROCESSABLE_ENTITY,
         "Benchmark data failed its checks",
         "The index series disagrees with our calendar, the stored values or itself. Nothing was written; review it.",
+    ),
+    ErrorCode.INDEX_MEMBERS_INVALID: ErrorSpec(
+        HTTPStatus.UNPROCESSABLE_ENTITY,
+        "Index member list not usable",
+        "nse/index_changes.toml is malformed, names a ticker that does not fit, or misses a change. Fix and rebuild.",
     ),
 }

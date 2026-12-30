@@ -39,7 +39,7 @@ from quant.lake.nse.holidays import check_known_holidays
 from quant.lake.nse.index_series import IndexFetch, index_fetch
 from quant.lake.nse.linkcheck import link_check
 from quant.lake.nse.overrides import load_overrides
-from quant.lake.nse.probe import PROBE_DEFAULT_DAYS, Fetch, probe, probe_index
+from quant.lake.nse.probe import PROBE_DEFAULT_DAYS, Fetch, probe, probe_index, probe_index_list
 from quant.lake.nse.update import Gate, check_latest
 from quant.lake.settings import Access, LakeSettings
 from quant.lake.storage import R2Storage, make_client
@@ -172,6 +172,8 @@ def _check_gate(lake: R2Storage, fetch: Fetch, latest: date, if_published: bool)
 def _probe(days: Sequence[date], fetch_factory: FetchFactory, *, parse: bool, index: bool) -> int:
     with fetch_factory() as fetch:
         files = probe(days, fetch, parse=parse)
+        if index:
+            files = combine_exit(files, probe_index_list(fetch))
     if not index:
         return files
     with build_index_fetch() as index_site:
