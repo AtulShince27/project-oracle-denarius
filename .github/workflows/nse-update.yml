@@ -1,23 +1,31 @@
 # Rebuilds this year's NSE clean prices in the lake: downloads any session's file the lake
 # lacks into raw/, checks every row, writes clean/prices/market=IN/year=<this year>/, rebuilds
-# the instruments table, and logs the run. GitHub's runners can fetch NSE's UDiFF files
-# (2024-07-08 onward); older years are backfilled from the Mac.
+# the instruments table, keeps each session's PR zip, and logs the run. GitHub's runners can
+# fetch NSE's UDiFF files (2024-07-08 onward); older years are backfilled from the Mac.
 #
-# Schedule (times in UTC; IST = UTC + 5:30). Scheduled runs use the default branch (main).
-#   20:00 IST weekdays: --if-published, so a file NSE has not posted yet only warns.
-#   23:00 IST weekdays: a missing file fails the run. GitHub emails scheduled-run failures to
-#   the account that last changed these cron lines, so the owner should make that change.
-#   Either run exits as "nothing new" when the lake already has the latest session.
-#   09:10 IST on the 1st: `lake nse-holidays` (no lake key) catches a trading day that
-#   the calendar wrongly calls a holiday.
+# Who starts it (times in IST = UTC + 5:30):
+#   A Cloudflare Worker (infra/cloudflare/nse-trigger) dispatches it on the minute, with `run`:
+#     evening  20:00 weekdays: --if-published, so a file NSE has not posted yet only warns.
+#     late     23:00 weekdays: a missing file fails the run.
+#     holidays 09:10 on the 1st: `lake nse-holidays` (no lake key) catches a trading day
+#              the calendar wrongly calls a holiday.
+#   GitHub's own schedule is the backup (best effort; it has run hours late). Its weekday run
+#   acts as `late` and its monthly run as `holidays`. When the Worker's run has already done
+#   the work, the backup exits as "nothing new" in seconds.
+#   A hand-started run defaults to `late`.
 name: NSE clean update
 
 on:
   workflow_dispatch:
+    inputs:
+      run:
+        description: 'Which run: evening (warns if NSE has not posted), late, or holidays'
+        type: choice
+        options: [late, evening, holidays]
+        default: late
   schedule:
-    - cron: '30 14 * * 1-5'
-    - cron: '30 17 * * 1-5'
-    - cron: '40 3 1 * *'
+    - cron: '43 18 * * 1-5'
+    - cron: '47 4 1 * *'
 
 permissions:
   contents: read
@@ -29,7 +37,7 @@ concurrency:
 jobs:
   update:
     name: Rebuild this year's NSE prices
-    if: github.event.schedule != '40 3 1 * *'
+    if: (github.event_name == 'workflow_dispatch' && inputs.run != 'holidays') || (github.event_name == 'schedule' && github.event.schedule != '47 4 1 * *')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: Dev Environment
@@ -54,13 +62,13 @@ jobs:
       - run: uv sync --locked
       - name: Run uv run lake nse-update
         env:
-          IF_PUBLISHED: ${{ github.event.schedule == '30 14 * * 1-5' && '--if-published' || '' }}
+          IF_PUBLISHED: ${{ inputs.run == 'evening' && '--if-published' || '' }}
         run: uv run lake nse-update $IF_PUBLISHED
       - run: uv run lake size
 
   holidays:
     name: Check calendar holidays against NSE
-    if: github.event.schedule == '40 3 1 * *'
+    if: (github.event_name == 'workflow_dispatch' && inputs.run == 'holidays') || github.event.schedule == '47 4 1 * *'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
