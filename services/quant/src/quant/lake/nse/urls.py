@@ -1,13 +1,14 @@
 """Which NSE file holds a given day's prices, where to download it, and where it lands in the lake."""
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from enum import StrEnum
 
 from quant.lake.nse.constants import (
     CM_NAME_TEMPLATE,
     CM_URL_TEMPLATE,
     MONTH_ABBREVIATIONS,
+    PR_NAME_DATE_FORMAT,
     PR_NAME_TEMPLATE,
     PR_RAW_KEY_TEMPLATE,
     PR_URL_TEMPLATE,
@@ -60,3 +61,8 @@ class PrFile:
 def pr_file(day: date) -> PrFile:
     name = PR_NAME_TEMPLATE.format(ddmmyy=f"{day:%d%m%y}")
     return PrFile(day, name, PR_URL_TEMPLATE.format(name=name))
+
+
+def pr_day(raw_key: str) -> date:
+    """The day a stored PR zip is for, from its key."""
+    return datetime.strptime(raw_key.rsplit("/", 1)[-1], PR_NAME_DATE_FORMAT).date()

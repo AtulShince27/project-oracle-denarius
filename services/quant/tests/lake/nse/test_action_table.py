@@ -1,0 +1,168 @@
+"""Building clean/corporate_actions/ from the PR files in raw/, and its place in the update."""
+
+import io
+from collections.abc import Sequence
+from datetime import date
+from typing import Any
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+
+from quant.constants.errors import ErrorCode
+from quant.errors import AppError
+from quant.lake.constants import EXIT_FAILED, EXIT_OK, SIZE_STOP_BYTES
+from quant.lake.nse import backfill
+from quant.lake.nse.action_table import actions_through, update_actions
+from quant.lake.nse.constants import ACTION_REVIEWS_KEY, ACTIONS_KEY, NOTICES_KEY_TEMPLATE
+from quant.lake.nse.instrument_table import HISTORY_KEY, HISTORY_SCHEMA
+from quant.lake.nse.update import Gate, check_latest
+from quant.lake.nse.urls import pr_file
+from quant.lake.storage import R2Storage
+from tests.lake.nse.fixtures import zipped
+from tests.lake.nse.index_site import IndexSite
+from tests.lake.nse.test_backfill import D2015, NOW, no_owner_overrides, sessions, with_changes, zip_for
+from tests.lake.nse.test_clean import Fetch
+from tests.lake.nse.test_pr_files import BC_HEADER
+
+__all__ = ["no_owner_overrides"]
+
+D2014, MON, TUE, WED = date(2014, 12, 31), date(2015, 3, 9), date(2015, 3, 10), date(2015, 3, 11)
+RUN = "20261211T120000Z-aaaaaaaa"
+
+
+def store_pr(storage: R2Storage, day: date, rows: Sequence[tuple[date, str]] | None) -> None:
+    """One day's made-up PR zip: (ex-date, purpose) rows for ALPHATEST; None = NSE's empty file."""
+    lines = [f"EQ,ALPHATEST,Alpha Test Ltd, , , ,{ex:%d/%m/%Y}, , ,{purpose}" for ex, purpose in rows or []]
+    content = [""] if rows is None else [BC_HEADER, *lines]
+    storage.put_bytes(pr_file(day).raw_key, zipped(*content, member=f"Bc{day:%d%m%y}.csv"))
+
+
+def store_history(storage: R2Storage) -> None:
+    row = dict(
+        instrument_id="IN-ALPHA", symbol="ALPHATEST", isin=None, valid_from=date(2014, 1, 1), valid_to=WED, series=None
+    )
+    buffer = io.BytesIO()
+    pq.write_table(pa.Table.from_pylist([row], schema=HISTORY_SCHEMA), buffer)
+    storage.put_bytes(HISTORY_KEY, buffer.getvalue())
+
+
+def rows(storage: R2Storage, key: str) -> list[dict[str, Any]]:
+    return pq.read_table(io.BytesIO(storage.get_bytes(key))).to_pylist()
+
+
+def purposes(storage: R2Storage) -> list[tuple[date, str]]:
+    return [(row["ex_date"], row["purpose"]) for row in rows(storage, ACTIONS_KEY)]
+
+
+@pytest.fixture
+def lake(storage: R2Storage) -> R2Storage:
+    store_history(storage)
+    store_pr(storage, D2014, [(D2014, "BONUS 1:1"), (MON, "DIV - RS 9 PER SH")])
+    store_pr(storage, MON, [(MON, "DIV - RS 2 PER SH"), (TUE, "DIV - RS 8 PER SH")])
+    store_pr(storage, TUE, [(TUE, "DIV - RS 3 PER SH"), (TUE, "BONUS 1.5:1"), (WED, "BONUS 1:2")])
+    return storage
+
+
+def test_actions_come_from_every_year_each_from_its_ex_date_s_own_file(lake: R2Storage) -> None:
+    result = update_actions(lake, [2014, 2015], run_id=RUN, now=NOW)
+    assert purposes(lake) == [
+        (D2014, "BONUS 1:1"),
+        (MON, "DIV - RS 2 PER SH"),  # not the 9 rupees listed in December
+        (TUE, "DIV - RS 3 PER SH"),
+    ]
+    assert [row["reason"] for row in rows(lake, ACTION_REVIEWS_KEY)] == ["unclear"]
+    assert (result.actions, result.reviews) == (3, {"unclear": 1})
+
+
+def test_years_never_read_before_are_filled_in_without_asking(lake: R2Storage) -> None:
+    update_actions(lake, [2015], run_id=RUN, now=NOW)
+    assert len(purposes(lake)) == 3
+    assert {key for key, _ in lake.list_objects("clean/corporate_actions/")} == {
+        ACTIONS_KEY,
+        ACTION_REVIEWS_KEY,
+        NOTICES_KEY_TEMPLATE.format(year=2014),
+        NOTICES_KEY_TEMPLATE.format(year=2015),
+    }
+
+
+def test_a_finished_year_is_not_read_again(lake: R2Storage) -> None:
+    update_actions(lake, [2015], run_id=RUN, now=NOW)
+    store_pr(lake, D2014, [(D2014, "BONUS 5:1")])
+    update_actions(lake, [2015], run_id="20261212T120000Z-bbbbbbbb", now=NOW)
+    assert purposes(lake)[0] == (D2014, "BONUS 1:1")
+
+
+def test_an_empty_nse_file_falls_back_to_the_session_before_it(
+    lake: R2Storage, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store_pr(lake, TUE, None)
+    update_actions(lake, [2015], run_id=RUN, now=NOW)
+    assert purposes(lake)[-1] == (TUE, "DIV - RS 8 PER SH")
+    assert "lake.nse.actions.empty_file" in capsys.readouterr().out
+
+
+def test_an_empty_first_file_of_a_year_falls_back_to_the_year_before(lake: R2Storage) -> None:
+    store_pr(lake, MON, None)
+    update_actions(lake, [2015], run_id=RUN, now=NOW)
+    assert (MON, "DIV - RS 9 PER SH") in purposes(lake)
+
+
+def test_the_table_knows_which_session_it_reaches(lake: R2Storage) -> None:
+    assert actions_through(lake) is None
+    update_actions(lake, [2015], run_id=RUN, now=NOW)
+    assert actions_through(lake) == TUE
+
+
+def test_the_old_tables_are_kept_as_a_snapshot_and_the_run_is_recorded(lake: R2Storage) -> None:
+    update_actions(lake, [2015], run_id=RUN, now=NOW)
+    old = lake.get_bytes(ACTIONS_KEY)
+    later = "20261212T120000Z-bbbbbbbb"
+    store_pr(lake, WED, [(WED, "BONUS 1:2")])
+    update_actions(lake, [2015], run_id=later, now=NOW)
+    assert lake.get_bytes(f"snapshots/{later}/{ACTIONS_KEY}") == old
+    assert len([key for key, _ in lake.list_objects("runs/") if "nse_actions" in key]) == 2
+
+
+def test_a_full_lake_writes_nothing(lake: R2Storage) -> None:
+    with pytest.raises(AppError) as info:
+        update_actions(lake, [2015], run_id=RUN, now=NOW, measure=lambda: SIZE_STOP_BYTES)
+    assert info.value.code is ErrorCode.LAKE_STORAGE_FULL
+    assert list(lake.list_objects("clean/corporate_actions/")) == []
+
+
+def test_with_no_pr_file_stored_yet_there_is_nothing_to_build(
+    storage: R2Storage, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert update_actions(storage, [2009], run_id=RUN, now=NOW).actions == 0
+    assert list(storage.list_objects("clean/")) == []
+    assert "lake.nse.actions.no_files" in capsys.readouterr().out
+
+
+def run_all(storage: R2Storage) -> int:
+    fetch = with_changes(Fetch({D2015: zip_for(D2015)}))
+    return backfill.rebuild_and_link(
+        [2015], storage, fetch, now=NOW, sessions_for=sessions, overrides=[], index_fetch=IndexSite()
+    )
+
+
+def test_the_update_builds_the_actions_after_the_pr_files(storage: R2Storage) -> None:
+    assert run_all(storage) == EXIT_OK
+    assert actions_through(storage) == D2015
+
+
+def test_a_failed_actions_step_fails_the_run_is_logged_once_and_retried(
+    storage: R2Storage, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*args: object, **kwargs: object) -> object:
+        raise AppError(ErrorCode.NSE_FORMAT_UNKNOWN, "PR file of 2015-03-09: line 2 has no readable dates")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(backfill, "update_actions", broken)
+        assert run_all(storage) == EXIT_FAILED
+    out = capsys.readouterr().out
+    assert out.count("lake.nse.actions.failed") == 1
+    assert "code=NSE_FORMAT_UNKNOWN" in out
+    assert check_latest(storage, Fetch({}), D2015, if_published=True) is Gate.GO  # the next run tries again
+    assert run_all(storage) == EXIT_OK
+    assert check_latest(storage, Fetch({}), D2015, if_published=True) is Gate.NOTHING_NEW

@@ -27,7 +27,9 @@ PR_START: Final = date(2010, 1, 4)
 PR_URL_TEMPLATE: Final = ARCHIVE_HOST + "/archives/equities/bhavcopy/pr/{name}"
 PR_NAME_TEMPLATE: Final = "PR{ddmmyy}.zip"
 PR_RAW_KEY_TEMPLATE: Final = Prefix.RAW + "nse/pr/{yyyy}/{mm}/{name}"
-PR_RAW_YEAR_PREFIX: Final = Prefix.RAW + "nse/pr/{yyyy}/"
+PR_RAW_PREFIX: Final = Prefix.RAW + "nse/pr/"
+PR_RAW_YEAR_PREFIX: Final = PR_RAW_PREFIX + "{yyyy}/"
+PR_NAME_DATE_FORMAT: Final = "PR%d%m%y.zip"  # reads the day back from a stored name
 
 # Spelled out, not taken from %b, so the machine's locale can never change a URL.
 MONTH_ABBREVIATIONS: Final = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
@@ -154,3 +156,19 @@ TOTAL_RETURN_MAX_LAG: Final = 0.0005
 TOTAL_RETURN_MAX_LEAD: Final = 0.01
 # The probe asks the index site for these days, to show a machine can reach it.
 PROBE_INDEX_SPAN: Final = (date(2026, 12, 7), date(2026, 12, 10))
+
+# Corporate actions (milestone 3, task 2a), from the Bc file in each day's PR zip.
+# Shares, and shares on NSE's small-company platform (SM, and ST for trade-for-trade).
+ACTION_SERIES: Final = SHARE_SERIES | {"SM", "ST"}
+ACTIONS_PREFIX: Final = Prefix.CLEAN + "corporate_actions/market=IN/"
+NOTICES_KEY_TEMPLATE: Final = ACTIONS_PREFIX + "notices/year={year}.parquet"
+ACTIONS_KEY: Final = ACTIONS_PREFIX + "actions.parquet"
+ACTION_REVIEWS_KEY: Final = ACTIONS_PREFIX + "reviews.parquet"
+ACTIONS_JOB: Final = "nse_actions"
+ACTIONS_DATASET: Final = "nse_actions"
+ACTIONS_SOURCE: Final = "nse_pr"
+# An ex-date on which the stock did not trade links to the listing around it, if its last
+# trade before or first trade after is at most this many calendar days away.
+ACTION_LINK_MAX_DAYS: Final = 30
+# How far ahead to look for the session after the newest file; no NSE break lasts this long.
+NEXT_SESSION_SEARCH_DAYS: Final = 14
