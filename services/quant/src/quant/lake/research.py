@@ -44,6 +44,7 @@ from quant.lake.nse.constants import (
 from quant.lake.nse.instrument_table import HISTORY_KEY
 
 PRICES_VIEW = "in_prices"
+SHARES_VIEW = "in_shares"
 
 # {prices}, {history} and {actions} are file locations; the rest comes from constants.
 SHARES_SQL = """

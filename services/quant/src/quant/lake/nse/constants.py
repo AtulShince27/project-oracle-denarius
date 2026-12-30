@@ -166,6 +166,7 @@ NOTICES_PREFIX: Final = ACTIONS_PREFIX + "notices/"
 NOTICES_KEY_TEMPLATE: Final = NOTICES_PREFIX + "year={year}.parquet"
 ACTIONS_KEY: Final = ACTIONS_PREFIX + "actions.parquet"
 ACTION_REVIEWS_KEY: Final = ACTIONS_PREFIX + "reviews.parquet"
+JUMPS_KEY: Final = ACTIONS_PREFIX + "jumps.parquet"  # price jumps no known action explains
 ACTIONS_JOB: Final = "nse_actions"
 ACTIONS_DATASET: Final = "nse_actions"
 ACTIONS_SOURCE: Final = "nse_pr"
@@ -201,4 +202,5 @@ DAILY_BAND: Final = 0.20  # NSE's widest daily price band
 SPELL_MAX_DAYS_AWAY: Final = 90  # calendar days without a trade; after more, a company starts afresh
 JUMP_DOWN: Final = 0.79  # just beyond the daily band
 JUMP_UP: Final = 1.26
+JUMP_WARN_DAYS: Final = 7  # a jump this close to the newest session is also logged as a warning
 JUMP_MIN_RUPEES: Final = 0.5  # below this, a few ticks of a penny share would count
