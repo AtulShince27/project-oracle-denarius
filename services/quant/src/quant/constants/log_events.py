@@ -50,6 +50,9 @@ class LogEvent(StrEnum):
     NSE_INSTRUMENTS_SKIPPED = "lake.nse.instruments.skipped"
     NSE_INSTRUMENTS_STORED_CHANGES = "lake.nse.instruments.stored_changes_used"
     NSE_INSTRUMENTS_CHANGES_KEPT = "lake.nse.instruments.changes_kept"
+    NSE_BENCHMARK_SUCCEEDED = "lake.nse.benchmark.succeeded"
+    NSE_BENCHMARK_NOT_PUBLISHED = "lake.nse.benchmark.not_published"
+    NSE_BENCHMARK_FAILED = "lake.nse.benchmark.failed"
     LAKE_SNAPSHOTS_PRUNED = "lake.snapshots.pruned"
 
 

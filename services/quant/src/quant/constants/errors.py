@@ -27,6 +27,7 @@ class ErrorCode(StrEnum):
     NSE_FORMAT_UNKNOWN = "NSE_FORMAT_UNKNOWN"
     LAKE_OVERRIDE_INVALID = "LAKE_OVERRIDE_INVALID"
     NSE_NO_CLEAN_YEARS = "NSE_NO_CLEAN_YEARS"
+    BENCHMARK_CHECK_FAILED = "BENCHMARK_CHECK_FAILED"
 
 
 @dataclass(frozen=True)
@@ -111,5 +112,10 @@ ERROR_CATALOGUE: dict[ErrorCode, ErrorSpec] = {
         HTTPStatus.CONFLICT,
         "No clean NSE prices yet",
         "The lake has no clean NSE price years to build instruments from. Run lake nse-backfill first.",
+    ),
+    ErrorCode.BENCHMARK_CHECK_FAILED: ErrorSpec(
+        HTTPStatus.UNPROCESSABLE_ENTITY,
+        "Benchmark data failed its checks",
+        "The index series disagrees with our calendar, the stored values or itself. Nothing was written; review it.",
     ),
 }

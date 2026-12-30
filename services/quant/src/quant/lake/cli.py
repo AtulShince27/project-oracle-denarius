@@ -9,7 +9,6 @@ uv run lake nse-backfill --from-year YYYY --to-year YYYY
 uv run lake nse-update
 """
 
-import argparse
 import sys
 import uuid
 from collections.abc import Callable, Iterator, Sequence
@@ -22,18 +21,19 @@ from quant.constants.errors import ErrorCode
 from quant.constants.log_events import LogEvent, LogField
 from quant.errors import AppError
 from quant.lake.calendars import sessions_between
+from quant.lake.cli_args import BOTH, build_parser, selected_years
 from quant.lake.connection import CheckResult, Store, check_read_key, check_write_key
-from quant.lake.constants import EXIT_FAILED, EXIT_OK, FIRST_LAKE_YEAR, Market
+from quant.lake.constants import EXIT_FAILED, EXIT_OK, Market
 from quant.lake.guards import SizeStatus, assess_size
 from quant.lake.nse.backfill import (
     SessionsFor,
     latest_session,
     rebuild_and_link,
     sessions_in_year,
-    update_years,
 )
 from quant.lake.nse.download import NseDownloader, make_http_client
 from quant.lake.nse.holidays import check_known_holidays
+from quant.lake.nse.index_series import IndexFetch, index_fetch
 from quant.lake.nse.linkcheck import link_check
 from quant.lake.nse.overrides import load_overrides
 from quant.lake.nse.probe import PROBE_DEFAULT_DAYS, Fetch, probe
@@ -41,8 +41,6 @@ from quant.lake.nse.update import Gate, check_latest
 from quant.lake.settings import Access, LakeSettings
 from quant.lake.storage import R2Storage, make_client
 from quant.logs import configure_logging, get_logger
-
-BOTH = "both"
 
 
 class SizedStore(Store, Protocol):
@@ -57,6 +55,12 @@ FetchFactory = Callable[[], AbstractContextManager[Fetch]]
 def build_fetch() -> Iterator[Fetch]:
     with make_http_client() as client:
         yield NseDownloader(client).fetch
+
+
+@contextmanager
+def build_index_fetch() -> Iterator[IndexFetch]:
+    with make_http_client() as client:
+        yield index_fetch(NseDownloader(client).post)
 
 
 def build_write_lake() -> R2Storage:
@@ -114,47 +118,6 @@ def size(settings: LakeSettings, factory: StorageFactory) -> int:
     return EXIT_FAILED if status is SizeStatus.STOP else EXIT_OK
 
 
-def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="lake", description="Oracle Denarius data lake checks")
-    commands = parser.add_subparsers(dest="command", required=True)
-    check = commands.add_parser("check-connection", help="prove each R2 key has exactly its intended access")
-    check.add_argument("--access", choices=[Access.READ.value, Access.WRITE.value, BOTH], default=BOTH)
-    commands.add_parser("size", help="measure the bucket against the 7 GB warn and 9 GB stop limits")
-    nse = commands.add_parser("nse-probe", help="check this machine can download NSE's daily files (writes nothing)")
-    nse.add_argument("--date", dest="dates", action="append", type=date.fromisoformat, metavar="YYYY-MM-DD")
-    nse.add_argument("--parse", action="store_true", help="also read each file and report its row count")
-    backfill = commands.add_parser("nse-backfill", help="rebuild whole years of NSE clean prices (needs the write key)")
-    backfill.add_argument("--from-year", dest="first_year", required=True, type=int, metavar="YYYY")
-    backfill.add_argument("--to-year", dest="last_year", required=True, type=int, metavar="YYYY")
-    update = commands.add_parser("nse-update", help="rebuild the year of the latest NSE session (needs the write key)")
-    update.add_argument(
-        "--if-published",
-        action="store_true",
-        help="if NSE has not posted the latest session's file yet, warn and exit cleanly (the 20:00 IST run)",
-    )
-    holidays = commands.add_parser("nse-holidays", help="ask NSE for a file on every calendar holiday (writes nothing)")
-    holidays.add_argument("--from-year", dest="first_year", required=True, type=int, metavar="YYYY")
-    holidays.add_argument("--to-year", dest="last_year", required=True, type=int, metavar="YYYY")
-    linker = commands.add_parser(
-        "nse-link", help="link a range of NSE days into instruments and report (writes nothing)"
-    )
-    linker.add_argument("--from", dest="first", required=True, type=date.fromisoformat, metavar="YYYY-MM-DD")
-    linker.add_argument("--to", dest="last", required=True, type=date.fromisoformat, metavar="YYYY-MM-DD")
-    return parser
-
-
-def _years(parser: argparse.ArgumentParser, args: argparse.Namespace, latest: date) -> list[int]:
-    if args.command == "nse-update":
-        return update_years(latest)
-    first, last = args.first_year, args.last_year
-    if first > last:
-        parser.error("--from-year must not be after --to-year")
-    if first < FIRST_LAKE_YEAR or last > latest.year:
-        parser.error(f"years must lie between {FIRST_LAKE_YEAR} and {latest.year}")
-    years: list[int] = list(range(first, last + 1))
-    return years
-
-
 def _rebuild(
     years: list[int],
     fetch_factory: FetchFactory,
@@ -176,12 +139,14 @@ def _rebuild(
     except AppError as err:
         get_logger().error(LogEvent.NSE_CLEAN_STOPPED, msg=err.detail, **{LogField.CODE: err.code.value})
         return EXIT_FAILED
-    with fetch_factory() as fetch:
+    with fetch_factory() as fetch, build_index_fetch() as index:
         stop = None if gate is None else _gate_exit(lake, fetch, *gate)
         if stop is not None:
             return stop
         now = datetime.now(UTC)
-        return rebuild_and_link(years, lake, fetch, now=now, sessions_for=sessions_for, overrides=overrides)
+        return rebuild_and_link(
+            years, lake, fetch, now=now, sessions_for=sessions_for, overrides=overrides, index_fetch=index
+        )
 
 
 def _gate_exit(lake: R2Storage, fetch: Fetch, latest: date, if_published: bool) -> int | None:
@@ -210,17 +175,17 @@ def main(
     sessions_for: SessionsFor = sessions_in_year,
     latest_session: Callable[[], date] = latest_session,
 ) -> int:
-    parser = _parser()
+    parser = build_parser()
     args = parser.parse_args(argv)
     app = get_settings()
     configure_logging(app.log_level, json=app.log_json)
     if args.command in ("nse-backfill", "nse-update"):
         latest = latest_session()
         gate = (latest, args.if_published) if args.command == "nse-update" else None
-        return _rebuild(_years(parser, args, latest), fetch_factory, lake_factory, sessions_for, gate)
+        return _rebuild(selected_years(parser, args, latest), fetch_factory, lake_factory, sessions_for, gate)
     if args.command == "nse-holidays":
         latest = latest_session()
-        years = _years(parser, args, latest)
+        years = selected_years(parser, args, latest)
         last = min(date(years[-1], 12, 31), latest)
         with fetch_factory() as fetch:
             result = check_known_holidays(Market.INDIA, date(years[0], 1, 1), last, fetch)

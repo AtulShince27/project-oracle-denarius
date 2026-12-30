@@ -1,7 +1,7 @@
 """A polite NSE archive downloader: paced, bounded, retried, and mapped to the error catalogue."""
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from http import HTTPStatus
 
 import httpx2
@@ -46,6 +46,15 @@ def require_csv(data: bytes, url: str, content_type: str) -> None:
         raise _app_error(ErrorCode.NSE_BAD_RESPONSE, f"{len(data)} bytes of {content_type}, not a CSV file", url)
 
 
+def require_data(data: bytes, url: str, content_type: str) -> None:
+    """Refuse an empty body or a web page. The index site labels its JSON text/html, so only the body counts."""
+    if not data or data.lstrip().startswith(b"<"):
+        raise _app_error(ErrorCode.NSE_BAD_RESPONSE, f"{len(data)} bytes of {content_type}, not data", url)
+
+
+Require = Callable[[bytes, str, str], None]
+
+
 def make_http_client() -> httpx2.Client:
     return httpx2.Client(headers={"user-agent": USER_AGENT}, timeout=httpx2.Timeout(TIMEOUT_S), follow_redirects=True)
 
@@ -69,29 +78,37 @@ class NseDownloader:
         Raises NSE_FILE_MISSING (404), NSE_ACCESS_DENIED (403), NSE_BAD_RESPONSE (anything
         retrying cannot fix) or NSE_UNAVAILABLE (still failing after every retry).
         """
+        require = require_zip if url.endswith(ZIP_SUFFIX) else require_csv
+        return self._with_retries(url, lambda: self._client.get(url), require)
+
+    def post(self, url: str, payload: object, headers: Mapping[str, str]) -> bytes:
+        """Send `payload` as JSON and return the data that comes back; fails like `fetch`."""
+        return self._with_retries(url, lambda: self._client.post(url, json=payload, headers=headers), require_data)
+
+    def _with_retries(self, url: str, send: Callable[[], httpx2.Response], require: Require) -> bytes:
         reasons: list[str] = []
         for attempt in range(MAX_RETRIES + 1):
             if attempt:
                 self._back_off(url, attempt, reasons[-1])
             try:
-                return self._once(url)
+                return self._once(url, send, require)
             except _RetryableError as err:
                 reasons.append(str(err))
         raise _app_error(ErrorCode.NSE_UNAVAILABLE, ", ".join(reasons), url)
 
-    def _once(self, url: str) -> bytes:
+    def _once(self, url: str, send: Callable[[], httpx2.Response], require: Require) -> bytes:
         self._pace()
         try:
             with timed(LogEvent.NSE_DOWNLOAD_SUCCEEDED, f"Downloaded {url}", **{LogField.URL: url}):
-                response = self._client.get(url)
-                self._check(response, url)
+                response = send()
+                self._check(response, url, require)
         except httpx2.TransportError as err:  # timeouts, refused or dropped connections
             raise _RetryableError(type(err).__name__) from err
         except httpx2.HTTPError as err:  # redirect loops, undecodable bodies: retrying will not help
             raise _app_error(ErrorCode.NSE_BAD_RESPONSE, type(err).__name__, url) from err
         return response.content
 
-    def _check(self, response: httpx2.Response, url: str) -> None:
+    def _check(self, response: httpx2.Response, url: str, require: Require) -> None:
         status = response.status_code
         if status in KNOWN_REFUSALS:
             raise _app_error(KNOWN_REFUSALS[HTTPStatus(status)], f"HTTP {status}", url)
@@ -99,11 +116,7 @@ class NseDownloader:
             raise _RetryableError(f"HTTP {status}")
         if status != HTTPStatus.OK:
             raise _app_error(ErrorCode.NSE_BAD_RESPONSE, f"HTTP {status}", url)
-        content_type = response.headers.get("content-type", "unknown type")
-        if url.endswith(ZIP_SUFFIX):
-            require_zip(response.content, url, content_type)
-        else:
-            require_csv(response.content, url, content_type)
+        require(response.content, url, response.headers.get("content-type", "unknown type"))
 
     def _pace(self) -> None:
         now = self._monotonic()
