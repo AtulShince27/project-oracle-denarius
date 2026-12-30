@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.5.0](https://github.com/AtulShince27/project-oracle-denarius/compare/v0.4.0...v0.5.0) (2026-12-30)
+
+
+### Features
+
+* **quant:** build the corporate-actions table from NSE's daily files ([e5227c4](https://github.com/AtulShince27/project-oracle-denarius/commit/e5227c49249d315888923f2a037fd6b8b974be92))
+* **quant:** build the corporate-actions table from NSE's daily files ([4470eb8](https://github.com/AtulShince27/project-oracle-denarius/commit/4470eb84353ad524ff55a32643a62e5e603dfbe1))
+* **quant:** keep the Nifty 50 price and total-return benchmark in the lake ([40f0a4b](https://github.com/AtulShince27/project-oracle-denarius/commit/40f0a4b1a1d18049605bb968d93895f8be16bfac))
+* **quant:** keep the Nifty 50 price and total-return benchmark in the lake ([#36](https://github.com/AtulShince27/project-oracle-denarius/issues/36)) ([ade4c6f](https://github.com/AtulShince27/project-oracle-denarius/commit/ade4c6f4c4dbecfba8bd2c3ee0bb9c953c0fb7a7))
+* **quant:** keep the Nifty 50's members by date in the lake ([#38](https://github.com/AtulShince27/project-oracle-denarius/issues/38)) ([22be45d](https://github.com/AtulShince27/project-oracle-denarius/commit/22be45d797287e7d7f7012b8cc11dc8314474313))
+
+
+### Bug Fixes
+
+* **quant:** harden the benchmark after review ([b217e80](https://github.com/AtulShince27/project-oracle-denarius/commit/b217e8068c039ae010d4c94f530226cb19203e71))
+* **quant:** send every unknown word, late notice and missing file to review or retry ([6d74fe8](https://github.com/AtulShince27/project-oracle-denarius/commit/6d74fe87222c719082d79968d4c24e515a2a0cce))
+
 ## [0.4.0](https://github.com/AtulShince27/project-oracle-denarius/compare/v0.3.0...v0.4.0) (2026-12-30)
 
 
