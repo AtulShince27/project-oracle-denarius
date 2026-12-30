@@ -22,6 +22,7 @@ from quant.lake.constants import EXIT_FAILED, EXIT_OK, Market
 from quant.lake.nse.action_table import update_actions
 from quant.lake.nse.benchmark import update_benchmark
 from quant.lake.nse.clean import LAKE_REFUSALS, Fetch, rebuild_year
+from quant.lake.nse.index_members import update_members
 from quant.lake.nse.index_series import IndexFetch
 from quant.lake.nse.instrument_table import build_instruments, record_instruments_run
 from quant.lake.nse.overrides import LinkOverride
@@ -113,7 +114,7 @@ def rebuild_and_link(
     overrides: Sequence[LinkOverride],
     index_fetch: IndexFetch,
 ) -> int:
-    """The backfill and the update, in one run: prices, instruments, PR files, actions, then the benchmark."""
+    """The backfill and the update, in one run: prices, instruments, PR files, actions, index members, benchmark."""
     run_id = run_id_for(now)
     years = list(years)
     prices = _rebuild_prices(years, store, fetch, now=now, sessions_for=sessions_for, run_id=run_id)
@@ -128,8 +129,9 @@ def rebuild_and_link(
         return combine_exit(prices.exit_code, table)
     pr = collect_pr(days, store, fetch, run_id=run_id)
     actions = rebuild_actions(years, store, run_id=run_id, now=now) if table == EXIT_OK else EXIT_FAILED
+    members = rebuild_members(max(days), store, fetch, run_id=run_id, now=now) if table == EXIT_OK else EXIT_FAILED
     benchmark = refresh_benchmark(max(days), store, index_fetch, run_id=run_id, now=now)
-    return combine_exit(prices.exit_code, table, pr, actions, benchmark)
+    return combine_exit(prices.exit_code, table, pr, actions, members, benchmark)
 
 
 def _attempt(step: Callable[[], None], event: LogEvent, what: str) -> ErrorCode | None:
@@ -168,6 +170,16 @@ def rebuild_actions(years: Sequence[int], store: R2Storage, *, run_id: str, now:
         update_actions(store, years, run_id=run_id, now=now)
 
     failed = _attempt(step, LogEvent.NSE_ACTIONS_FAILED, f"Run {run_id}: corporate actions not rebuilt")
+    return EXIT_FAILED if failed else EXIT_OK
+
+
+def rebuild_members(latest: date, store: R2Storage, fetch: Fetch, *, run_id: str, now: datetime) -> int:
+    """Rebuild the Nifty 50 members by date and check today's against NSE's list."""
+    failed = _attempt(
+        lambda: update_members(store, fetch, latest, run_id=run_id, now=now),
+        LogEvent.NSE_MEMBERS_FAILED,
+        f"Run {run_id}: index members not rebuilt",
+    )
     return EXIT_FAILED if failed else EXIT_OK
 
 

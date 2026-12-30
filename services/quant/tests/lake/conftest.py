@@ -6,6 +6,7 @@ import pytest
 from moto import mock_aws
 
 from quant.lake import cli
+from quant.lake.nse import backfill
 from quant.lake.storage import R2Storage
 from tests.lake.nse.index_site import IndexSite
 
@@ -27,3 +28,9 @@ def index_site(monkeypatch: pytest.MonkeyPatch) -> IndexSite:
     site = IndexSite()
     monkeypatch.setattr(cli, "build_index_fetch", lambda: nullcontext(site))
     return site
+
+
+@pytest.fixture(autouse=True)
+def no_index_members(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The shipped member list names real companies these made-up lakes do not have."""
+    monkeypatch.setattr(backfill, "update_members", lambda *args, **kwargs: None)

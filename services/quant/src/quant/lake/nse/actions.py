@@ -12,8 +12,8 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from enum import StrEnum
 
-from quant.lake.nse.constants import ACTION_LINK_MAX_DAYS, ACTION_SERIES, ACTIONS_SOURCE
-from quant.lake.nse.identity import HistoryRow
+from quant.lake.nse.constants import ACTIONS_SOURCE
+from quant.lake.nse.identity import HistoryRow, Tickers
 from quant.lake.nse.notices import Notice
 from quant.lake.nse.purpose_words import Kind
 from quant.lake.nse.purposes import NO_AMOUNT, Reading, classify
@@ -65,10 +65,7 @@ Read = tuple[str, Reading]
 
 
 def build_actions(notices: Iterable[Notice], history: Sequence[HistoryRow]) -> ActionResult:
-    listings: dict[str, list[HistoryRow]] = defaultdict(list)
-    for row in history:
-        if row.series is None or row.series in ACTION_SERIES:
-            listings[row.symbol].append(row)
+    tickers = Tickers(history)
     dated: dict[tuple[date, str], set[str]] = defaultdict(set)
     undated: dict[tuple[str, str, date | None], date] = {}
     late: dict[tuple[date, str], set[str]] = defaultdict(set)
@@ -82,17 +79,17 @@ def build_actions(notices: Iterable[Notice], history: Sequence[HistoryRow]) -> A
             undated[key] = min(item.file_day, undated.get(key, item.file_day))
     result = ActionResult()
     for (ex_date, symbol), purposes in sorted(dated.items()):
-        _one_day(symbol, ex_date, sorted(purposes), listings[symbol], result)
-    _late_reviews(late, listings, result)
-    _undated_reviews(undated, dated, listings, result)
+        _one_day(symbol, ex_date, sorted(purposes), tickers, result)
+    _late_reviews(late, tickers, result)
+    _undated_reviews(undated, dated, tickers, result)
     return result
 
 
-def _one_day(symbol: str, ex_date: date, purposes: list[str], listings: list[HistoryRow], result: ActionResult) -> None:
+def _one_day(symbol: str, ex_date: date, purposes: list[str], tickers: Tickers, result: ActionResult) -> None:
     reads = [(purpose, reading) for purpose in purposes if (reading := classify(purpose)).effects or reading.problem]
     if not reads:
         return  # meetings and other notices with no effect on the price
-    instrument = _instrument(listings, ex_date)
+    instrument = tickers.on(symbol, ex_date)
 
     def review(reason: Reason, purpose: str, detail: str) -> None:
         result.reviews.append(ActionReview(reason, symbol, instrument, ex_date, None, purpose, detail))
@@ -148,28 +145,12 @@ def _separate(reads: list[Read]) -> bool:
     return len(reads) > 1 and len(names) == len(set(names))
 
 
-def _instrument(listings: list[HistoryRow], day: date) -> str | None:
-    """The instrument trading under the ticker on `day`, or just before and after it when it did not trade."""
-    on_day = {row.instrument_id for row in listings if row.valid_from <= day <= row.valid_to}
-    if on_day:
-        return on_day.pop() if len(on_day) == 1 else None
-    near = {
-        row.instrument_id
-        for row in listings
-        if 0 < (day - row.valid_to).days <= ACTION_LINK_MAX_DAYS
-        or 0 < (row.valid_from - day).days <= ACTION_LINK_MAX_DAYS
-    }
-    return near.pop() if len(near) == 1 else None
-
-
-def _late_reviews(
-    late: dict[tuple[date, str], set[str]], listings: dict[str, list[HistoryRow]], result: ActionResult
-) -> None:
+def _late_reviews(late: dict[tuple[date, str], set[str]], tickers: Tickers, result: ActionResult) -> None:
     for (ex_date, symbol), purposes in sorted(late.items()):
         for purpose in sorted(purposes):
             reading = classify(purpose)
             if reading.effects or reading.problem:
-                instrument = _instrument(listings[symbol], ex_date)
+                instrument = tickers.on(symbol, ex_date)
                 detail = "NSE first listed this after its ex-date"
                 result.reviews.append(
                     ActionReview(Reason.LISTED_LATE, symbol, instrument, ex_date, None, purpose, detail)
@@ -179,7 +160,7 @@ def _late_reviews(
 def _undated_reviews(
     undated: dict[tuple[str, str, date | None], date],
     dated: dict[tuple[date, str], set[str]],
-    listings: dict[str, list[HistoryRow]],
+    tickers: Tickers,
     result: ActionResult,
 ) -> None:
     """Notices that never got an ex-date; one that did later is already an action."""
@@ -192,5 +173,5 @@ def _undated_reviews(
         ):
             continue
         detail = f"NSE gave no ex-date; first listed {seen}, record date {record or 'not given'}"
-        instrument = _instrument(listings[symbol], record or seen)
+        instrument = tickers.on(symbol, record or seen)
         result.reviews.append(ActionReview(Reason.NO_EX_DATE, symbol, instrument, None, record, purpose, detail))

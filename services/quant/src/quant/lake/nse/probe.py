@@ -8,13 +8,14 @@ from typing import Any
 from quant.constants.log_events import LogEvent, LogField
 from quant.errors import AppError
 from quant.lake.constants import EXIT_FAILED, EXIT_OK
-from quant.lake.nse.constants import INDEX_NAME, PROBE_DEFAULT_DAYS, PROBE_INDEX_SPAN
+from quant.lake.nse.constants import INDEX_LIST_URL, INDEX_NAME, PROBE_DEFAULT_DAYS, PROBE_INDEX_SPAN
+from quant.lake.nse.index_members import parse_index_list
 from quant.lake.nse.index_series import IndexFetch, Series, parse_series
 from quant.lake.nse.parse import parse_bhavcopy
 from quant.lake.nse.urls import BhavcopyFile, bhavcopy_file
 from quant.logs import get_logger
 
-__all__ = ["PROBE_DEFAULT_DAYS", "Fetch", "probe", "probe_index"]
+__all__ = ["PROBE_DEFAULT_DAYS", "Fetch", "probe", "probe_index", "probe_index_list"]
 
 Fetch = Callable[[str], bytes]
 
@@ -67,3 +68,25 @@ def probe_index(fetch: IndexFetch) -> int:
             continue
         get_logger().info(LogEvent.NSE_PROBE_SUCCEEDED, msg=f"{what}: {days} days", **{LogField.ROWS: days})
     return exit_code
+
+
+def probe_index_list(fetch: Fetch) -> int:
+    """Read NSE's published list of today's Nifty 50 members."""
+    fields = {LogField.URL: INDEX_LIST_URL}
+    try:
+        members = parse_index_list(fetch(INDEX_LIST_URL))
+    except AppError as err:
+        get_logger().error(
+            LogEvent.NSE_PROBE_FAILED,
+            msg=f"{INDEX_NAME} list: {err.detail}",
+            **{LogField.CODE: err.code.value},
+            **fields,
+        )
+        return EXIT_FAILED
+    get_logger().info(
+        LogEvent.NSE_PROBE_SUCCEEDED,
+        msg=f"{INDEX_NAME} list: {len(members)} members",
+        **{LogField.ROWS: len(members)},
+        **fields,
+    )
+    return EXIT_OK

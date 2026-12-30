@@ -61,6 +61,10 @@ class LogEvent(StrEnum):
     NSE_ACTIONS_NO_FILES = "lake.nse.actions.no_files"
     NSE_ACTIONS_SUCCEEDED = "lake.nse.actions.succeeded"
     NSE_ACTIONS_FAILED = "lake.nse.actions.failed"
+    NSE_MEMBERS_SUCCEEDED = "lake.nse.members.succeeded"
+    NSE_MEMBERS_FAILED = "lake.nse.members.failed"
+    NSE_MEMBERS_UNCHECKED = "lake.nse.members.list_unchecked"
+    NSE_MEMBERS_EXTRA = "lake.nse.members.extra_listed"
     LAKE_SNAPSHOTS_PRUNED = "lake.snapshots.pruned"
 
 
