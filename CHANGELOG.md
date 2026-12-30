@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.4.0](https://github.com/AtulShince27/project-oracle-denarius/compare/v0.3.0...v0.4.0) (2026-12-30)
+
+
+### Features
+
+* **infra:** start the NSE update on the minute from a Cloudflare Worker ([#31](https://github.com/AtulShince27/project-oracle-denarius/issues/31)) ([d0f6fce](https://github.com/AtulShince27/project-oracle-denarius/commit/d0f6fced55af741cadb65fad1c6185f9306e7585))
+* **quant:** keep NSE's daily PR files from 2010 in raw/ ([#29](https://github.com/AtulShince27/project-oracle-denarius/issues/29)) ([316a1e7](https://github.com/AtulShince27/project-oracle-denarius/commit/316a1e782c2573a25b61cde91361d833a9ade885))
+
+
+### Bug Fixes
+
+* **quant:** add NSE's 2027 trading holidays ([#30](https://github.com/AtulShince27/project-oracle-denarius/issues/30)) ([10720e6](https://github.com/AtulShince27/project-oracle-denarius/commit/10720e69878138552aff0b2559aa43c01a7f8c2a))
+* **quant:** add NSE's special weekend sessions and leave out every Muhurat session ([#28](https://github.com/AtulShince27/project-oracle-denarius/issues/28)) ([fc48eeb](https://github.com/AtulShince27/project-oracle-denarius/commit/fc48eeb48f2c95ef3905a32047aaaa6d4715861d))
+
 ## [0.3.0](https://github.com/AtulShince27/project-oracle-denarius/compare/v0.2.0...v0.3.0) (2026-12-13)
 
 
