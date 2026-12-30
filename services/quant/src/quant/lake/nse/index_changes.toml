@@ -1,0 +1,225 @@
+# Who was in the Nifty 50, and from when: the list on 2010-01-04 and every change since.
+#
+# Each date is the first session the change counts for. Tickers are the ones in use that day;
+# later renames (INFOSYSTCH -> INFY, ZOMATO -> ETERNAL...) follow from the instruments table.
+# The start list and every change to September 2020 match the index flags in NSE's daily PR
+# files to the day. After that the flags run weeks late, so the dates are NSE Indices' own.
+#
+# A company split off from a member is often listed in the index for a few days with no
+# replacement (JIOFIN 2023, TMCV 2025, KWIL 2026). Those days are left out on purpose.
+#
+# When NSE Indices announces a change (about four weeks ahead, usually for the end of March and
+# September), add a [[change]] here. If it is forgotten, the daily update fails with
+# INDEX_MEMBERS_INVALID as soon as NSE's own list differs.
+
+start = 2010-01-04
+members = [
+  "ABB", "ACC", "AMBUJACEM", "AXISBANK", "BHARTIARTL", "BHEL", "BPCL", "CAIRN",
+  "CIPLA", "DLF", "GAIL", "GRASIM", "HCLTECH", "HDFC", "HDFCBANK", "HEROHONDA",
+  "HINDALCO", "HINDUNILVR", "ICICIBANK", "IDEA", "IDFC", "INFOSYSTCH", "ITC", "JINDALSTEL",
+  "JPASSOCIAT", "LT", "M&M", "MARUTI", "NTPC", "ONGC", "PNB", "POWERGRID",
+  "RANBAXY", "RCOM", "RELCAPITAL", "RELIANCE", "RELINFRA", "RPOWER", "SAIL", "SBIN",
+  "SIEMENS", "STER", "SUNPHARMA", "SUZLON", "TATAMOTORS", "TATAPOWER", "TATASTEEL", "TCS",
+  "UNITECH", "WIPRO",
+]
+
+[[change]]
+date = 2010-04-08
+out = ["GRASIM"]
+in = ["KOTAKBANK"]
+source = "https://nsearchives.nseindia.com/content/indices/IndexInclExcl.xls"
+
+[[change]]
+date = 2010-10-01
+out = ["ABB", "IDEA", "UNITECH"]
+in = ["BAJAJ-AUTO", "DRREDDY", "SESAGOA"]
+source = "https://nsearchives.nseindia.com/content/indices/IndexInclExcl.xls"
+
+[[change]]
+date = 2011-03-25
+out = ["SUZLON"]
+in = ["GRASIM"]
+source = "https://nsearchives.nseindia.com/content/indices/IndexInclExcl.xls"
+
+[[change]]
+date = 2011-10-10
+out = ["RELCAPITAL"]
+in = ["COALINDIA"]
+source = "https://nsearchives.nseindia.com/content/indices/IndexInclExcl.xls"
+
+[[change]]
+date = 2012-04-27
+out = ["RCOM", "RPOWER"]
+in = ["ASIANPAINT", "BANKBARODA"]
+source = "https://nsearchives.nseindia.com/content/indices/IndexInclExcl.xls"
+
+[[change]]
+date = 2012-09-28
+out = ["SAIL", "STER"]
+in = ["LUPIN", "ULTRACEMCO"]
+source = "https://nsearchives.nseindia.com/content/indices/IndexInclExcl.xls"
+
+[[change]]
+date = 2013-04-01
+out = ["SIEMENS", "WIPRO"]
+in = ["INDUSINDBK", "NMDC"]
+source = "https://nsearchives.nseindia.com/content/indices/IndexInclExcl.xls"
+
+[[change]]
+date = 2013-09-27
+out = ["RELINFRA"]
+in = ["WIPRO"]
+source = "https://nsearchives.nseindia.com/content/indices/IndexInclExcl.xls"
+
+[[change]]
+date = 2014-03-28
+out = ["JPASSOCIAT", "RANBAXY"]
+in = ["MCDOWELL-N", "TECHM"]
+source = "https://nsearchives.nseindia.com/content/indices/IndexInclExcl.xls"
+
+[[change]]
+date = 2014-09-19
+out = ["MCDOWELL-N"]
+in = ["ZEEL"]
+source = "https://nsearchives.nseindia.com/content/indices/IndexInclExcl.xls"
+
+[[change]]
+date = 2015-03-27
+out = ["DLF", "JINDALSTEL"]
+in = ["IDEA", "YESBANK"]
+source = "https://nsearchives.nseindia.com/content/indices/IndexInclExcl.xls"
+
+[[change]]
+date = 2015-05-29
+out = ["IDFC"]
+in = ["BOSCHLTD"]
+source = "https://nsearchives.nseindia.com/content/indices/IndexInclExcl.xls"
+
+[[change]]
+date = 2015-09-28
+out = ["NMDC"]
+in = ["ADANIPORTS"]
+source = "https://nsearchives.nseindia.com/content/indices/IndexInclExcl.xls"
+
+[[change]]
+date = 2016-04-01
+out = ["CAIRN", "PNB", "VEDL"]
+in = ["AUROPHARMA", "EICHERMOT", "INFRATEL", "TATAMTRDVR"]
+size = 51  # Tata Motors' DVR share is in beside its ordinary share until 2017-09-29
+source = "https://nsearchives.nseindia.com/content/indices/IndexInclExcl.xls"
+
+[[change]]
+date = 2017-03-31
+out = ["BHEL", "IDEA"]
+in = ["IBULHSGFIN", "IOC"]
+size = 51
+source = "https://nsearchives.nseindia.com/content/indices/IndexInclExcl.xls"
+
+[[change]]
+date = 2017-05-26
+out = ["GRASIM"]
+in = ["VEDL"]
+size = 51
+source = "https://nsearchives.nseindia.com/content/indices/IndexInclExcl.xls"
+
+[[change]]
+date = 2017-09-29
+out = ["ACC", "BANKBARODA", "TATAMTRDVR", "TATAPOWER"]
+in = ["BAJFINANCE", "HINDPETRO", "UPL"]
+source = "https://nsearchives.nseindia.com/content/indices/IndexInclExcl.xls"
+
+[[change]]
+date = 2018-04-02
+out = ["AMBUJACEM", "AUROPHARMA", "BOSCHLTD"]
+in = ["BAJAJFINSV", "GRASIM", "TITAN"]
+source = "https://nsearchives.nseindia.com/content/indices/IndexInclExcl.xls"
+
+[[change]]
+date = 2018-09-28
+out = ["LUPIN"]
+in = ["JSWSTEEL"]
+source = "https://nsearchives.nseindia.com/content/indices/IndexInclExcl.xls"
+
+[[change]]
+date = 2019-03-29
+out = ["HINDPETRO"]
+in = ["BRITANNIA"]
+source = "https://nsearchives.nseindia.com/content/indices/IndexInclExcl.xls"
+
+[[change]]
+date = 2019-09-27
+out = ["IBULHSGFIN"]
+in = ["NESTLEIND"]
+source = "https://nsearchives.nseindia.com/content/indices/IndexInclExcl.xls"
+
+[[change]]
+date = 2020-03-19
+out = ["YESBANK"]
+in = ["SHREECEM"]
+source = "https://nsearchives.nseindia.com/content/indices/IndexInclExcl.xls"
+
+[[change]]
+date = 2020-07-31
+out = ["VEDL"]
+in = ["HDFCLIFE"]
+source = "https://nsearchives.nseindia.com/content/indices/IndexInclExcl.xls"
+
+[[change]]
+date = 2020-09-25
+out = ["INFRATEL", "ZEEL"]
+in = ["DIVISLAB", "SBILIFE"]
+source = "https://www.business-standard.com/article/news-cm/divis-lab-sbi-life-climb-after-nifty-rejig-120082100231_1.html"
+
+[[change]]
+date = 2021-03-31
+out = ["GAIL"]
+in = ["TATACONSUM"]
+source = "https://www.niftyindices.com/Press_Release/ind_prs23022021.pdf"
+
+[[change]]
+date = 2022-03-31
+out = ["IOC"]
+in = ["APOLLOHOSP"]
+source = "https://www.niftyindices.com/Press_Release/ind_prs24022022_1.pdf"
+
+[[change]]
+date = 2022-09-30
+out = ["SHREECEM"]
+in = ["ADANIENT"]
+source = "https://www.niftyindices.com/Press_Release/ind_prs01092022.pdf"
+
+[[change]]
+date = 2023-07-13
+out = ["HDFC"]
+in = ["LTIM"]
+source = "https://www.niftyindices.com/Press_Release/ind_prs04072023.pdf"
+
+[[change]]
+date = 2024-03-28
+out = ["UPL"]
+in = ["SHRIRAMFIN"]
+source = "https://www.niftyindices.com/Press_Release/ind_prs28022024.pdf"
+
+[[change]]
+date = 2024-09-30
+out = ["DIVISLAB", "LTIM"]
+in = ["BEL", "TRENT"]
+source = "https://www.niftyindices.com/Press_Release/ind_prs23082024.pdf"
+
+[[change]]
+date = 2025-03-28
+out = ["BPCL", "BRITANNIA"]
+in = ["JIOFIN", "ZOMATO"]
+source = "https://www.niftyindices.com/Press_Release/ind_prs21022025.pdf"
+
+[[change]]
+date = 2025-09-30
+out = ["HEROMOTOCO", "INDUSINDBK"]
+in = ["INDIGO", "MAXHEALTH"]
+source = "https://www.niftyindices.com/Press_Release/ind_prs22082025.pdf"
+
+[[change]]
+date = 2026-09-30
+out = ["WIPRO"]
+in = ["BSE"]
+source = "https://www.niftyindices.com/Press_Release/ind_prs10082026.pdf"

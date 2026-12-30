@@ -19,7 +19,11 @@ from quant.constants.log_events import LogEvent, LogField, Outcome
 from quant.errors import AppError
 from quant.lake.calendars import last_completed_session, sessions_between
 from quant.lake.constants import EXIT_FAILED, EXIT_OK, Market
+from quant.lake.nse.action_table import update_actions
+from quant.lake.nse.benchmark import update_benchmark
 from quant.lake.nse.clean import LAKE_REFUSALS, Fetch, rebuild_year
+from quant.lake.nse.index_members import update_members
+from quant.lake.nse.index_series import IndexFetch
 from quant.lake.nse.instrument_table import build_instruments, record_instruments_run
 from quant.lake.nse.overrides import LinkOverride
 from quant.lake.nse.pr_files import collect_pr_files
@@ -108,9 +112,11 @@ def rebuild_and_link(
     now: datetime,
     sessions_for: SessionsFor,
     overrides: Sequence[LinkOverride],
+    index_fetch: IndexFetch,
 ) -> int:
-    """The backfill and the update: rebuild the years, then the instrument table, in one run."""
+    """The backfill and the update, in one run: prices, instruments, PR files, actions, index members, benchmark."""
     run_id = run_id_for(now)
+    years = list(years)
     prices = _rebuild_prices(years, store, fetch, now=now, sessions_for=sessions_for, run_id=run_id)
     if prices.stopped:
         get_logger().info(
@@ -118,28 +124,73 @@ def rebuild_and_link(
         )
         return prices.exit_code
     table = rebuild_instrument_table(store, fetch, now=now, overrides=overrides, run_id=run_id)
-    pr = collect_pr(years, store, fetch, sessions_for=sessions_for, run_id=run_id)
-    return combine_exit(prices.exit_code, table, pr)
-
-
-def collect_pr(years: Iterable[int], store: R2Storage, fetch: Fetch, *, sessions_for: SessionsFor, run_id: str) -> int:
-    """Keep the PR zip of every session in the years (from 2010); a stop is logged once with its code."""
     days = [day for year in years for day in sessions_for(year)]
     if not days:
-        return EXIT_OK
+        return combine_exit(prices.exit_code, table)
+    pr = collect_pr(days, store, fetch, run_id=run_id)
+    actions = rebuild_actions(years, store, run_id=run_id, now=now) if table == EXIT_OK else EXIT_FAILED
+    members = rebuild_members(store, fetch, run_id=run_id, now=now) if table == EXIT_OK else EXIT_FAILED
+    benchmark = refresh_benchmark(max(days), store, index_fetch, run_id=run_id, now=now)
+    return combine_exit(prices.exit_code, table, pr, actions, members, benchmark)
+
+
+def _attempt(step: Callable[[], None], event: LogEvent, what: str) -> ErrorCode | None:
+    """Run one step after the prices; a failure is logged once with its code (and a bug with its traceback)."""
     try:
-        return collect_pr_files(store, fetch, days, latest=max(days)).exit_code
+        step()
+        return None
     except AppError as err:
         code, detail, error = err.code, err.detail, None
     except Exception as err:  # a bug or a library failure: stop with a code and its traceback
         code, detail, error = ErrorCode.INTERNAL, f"unexpected {type(err).__name__}: {err}", err
     get_logger().error(
-        LogEvent.NSE_PR_STOPPED,
-        msg=f"Run {run_id}: PR files stopped: {detail}",
+        event,
+        msg=f"{what}: {detail}",
         exc_info=error,
         **{LogField.CODE: code.value, LogField.OUTCOME: Outcome.FAILED.value},
     )
-    return EXIT_FAILED
+    return code
+
+
+def collect_pr(days: Sequence[date], store: R2Storage, fetch: Fetch, *, run_id: str) -> int:
+    """Keep the PR zip of every session in `days` (from 2010)."""
+    results: list[int] = []
+
+    def step() -> None:
+        results.append(collect_pr_files(store, fetch, days, latest=max(days)).exit_code)
+
+    failed = _attempt(step, LogEvent.NSE_PR_STOPPED, f"Run {run_id}: PR files stopped")
+    return EXIT_FAILED if failed else combine_exit(*results)
+
+
+def rebuild_actions(years: Sequence[int], store: R2Storage, *, run_id: str, now: datetime) -> int:
+    """Rebuild the corporate-actions tables; they link to the instruments, so those must be current."""
+
+    def step() -> None:
+        update_actions(store, years, run_id=run_id, now=now)
+
+    failed = _attempt(step, LogEvent.NSE_ACTIONS_FAILED, f"Run {run_id}: corporate actions not rebuilt")
+    return EXIT_FAILED if failed else EXIT_OK
+
+
+def rebuild_members(store: R2Storage, fetch: Fetch, *, run_id: str, now: datetime) -> int:
+    """Rebuild the Nifty 50 members by date and check today's against NSE's list."""
+    failed = _attempt(
+        lambda: update_members(store, fetch, run_id=run_id, now=now),
+        LogEvent.NSE_MEMBERS_FAILED,
+        f"Run {run_id}: index members not rebuilt",
+    )
+    return EXIT_FAILED if failed else EXIT_OK
+
+
+def refresh_benchmark(latest: date, store: R2Storage, index_fetch: IndexFetch, *, run_id: str, now: datetime) -> int:
+    """Bring the Nifty 50 benchmark up to `latest`."""
+    failed = _attempt(
+        lambda: update_benchmark(store, index_fetch, latest, run_id=run_id, now=now),
+        LogEvent.NSE_BENCHMARK_FAILED,
+        f"Run {run_id}: benchmark not updated",
+    )
+    return EXIT_FAILED if failed else EXIT_OK
 
 
 def combine_exit(*codes: int) -> int:
@@ -150,23 +201,15 @@ def rebuild_instrument_table(
     store: R2Storage, fetch: Fetch, *, now: datetime, overrides: Sequence[LinkOverride], run_id: str | None = None
 ) -> int:
     """Rebuild clean/instruments/ from every clean year; a failure is logged once and run-logged."""
-    run_id = run_id or run_id_for(now)
-    try:
-        build_instruments(store, fetch, run_id=run_id, now=now, overrides=overrides)
-        return EXIT_OK
-    except AppError as err:
-        code, detail, error = err.code, err.detail, None
-    except Exception as err:  # a bug or a library failure: stop with a code and its traceback
-        code, detail, error = ErrorCode.INTERNAL, f"unexpected {type(err).__name__}: {err}", err
-    get_logger().error(
-        LogEvent.NSE_INSTRUMENTS_FAILED,
-        msg=f"Run {run_id}: instruments not rebuilt: {detail}",
-        exc_info=error,
-        **{LogField.CODE: code.value, LogField.OUTCOME: Outcome.FAILED.value},
-    )
-    if code not in LAKE_REFUSALS:
-        _record_failed(store, run_id, now)
-    return EXIT_FAILED
+    run = run_id or run_id_for(now)
+
+    def step() -> None:
+        build_instruments(store, fetch, run_id=run, now=now, overrides=overrides)
+
+    failed = _attempt(step, LogEvent.NSE_INSTRUMENTS_FAILED, f"Run {run}: instruments not rebuilt")
+    if failed and failed not in LAKE_REFUSALS:
+        _record_failed(store, run, now)
+    return EXIT_FAILED if failed else EXIT_OK
 
 
 def _record_failed(store: R2Storage, run_id: str, now: datetime) -> None:

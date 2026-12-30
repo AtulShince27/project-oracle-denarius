@@ -199,3 +199,31 @@ def test_a_block_page_for_a_csv_url_is_a_bad_response(body: bytes, content_type:
     with pytest.raises(AppError) as info:
         downloader(handler, FakeClock()).fetch("https://nsearchives.nseindia.com/content/equities/symbolchange.csv")
     assert info.value.code is ErrorCode.NSE_BAD_RESPONSE
+
+
+def test_a_post_sends_json_with_its_headers_and_returns_the_body() -> None:
+    seen: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request)
+        return httpx2.Response(200, content=b'[{"a": 1}]', headers={"content-type": HTML})  # the index site's own label
+
+    data = downloader(handler, FakeClock()).post(URL, {"cinfo": "x"}, {"referer": "https://example.test"})
+    assert data == b'[{"a": 1}]'
+    assert seen[0].method == "POST"
+    assert seen[0].headers["referer"] == "https://example.test"
+    assert seen[0].read() in (b'{"cinfo":"x"}', b'{"cinfo": "x"}')
+
+
+def test_a_post_retries_like_a_download() -> None:
+    handler, calls = counting(httpx2.Response(503), httpx2.Response(200, content=b"[]"))
+    assert downloader(handler, FakeClock()).post(URL, {}, {}) == b"[]"
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("body", [b"", b"  <!DOCTYPE html><html>home page</html>"])
+def test_a_web_page_in_place_of_data_is_a_bad_response(body: bytes) -> None:
+    handler, _ = counting(httpx2.Response(200, content=body))
+    with pytest.raises(AppError) as caught:
+        downloader(handler, FakeClock()).post(URL, {}, {})
+    assert caught.value.code is ErrorCode.NSE_BAD_RESPONSE

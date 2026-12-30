@@ -1,9 +1,10 @@
 """The gate in front of the scheduled `lake nse-update`.
 
 The weekday schedule runs twice (20:00 and 23:00 IST) and on holidays too, so most runs
-have nothing to do: if the clean year and the instruments table both reach the latest
-session, and its PR file is in raw/, the run says so and stops. A run whose instruments step failed is retried by the
-next one, because the instruments table is then behind.
+have nothing to do: if the clean year, the instruments table, the corporate actions, the
+Nifty 50 members and the benchmark all reach the latest session, the run says so and stops. A run whose
+later steps failed is retried by the next one, because one of those is then behind. When only
+the benchmark is behind (its site posts later than NSE), only that is refreshed.
 
 The 20:00 run passes `--if-published`: a file NSE has not posted yet is then a warning, and
 the 23:00 run tries again. Without the flag a missing file fails the rebuild,
@@ -20,21 +21,24 @@ import pyarrow.parquet as pq
 from quant.constants.errors import ErrorCode
 from quant.constants.log_events import LogEvent, LogField
 from quant.errors import AppError
+from quant.lake.nse.action_table import actions_through
 from quant.lake.nse.clean import Fetch, clean_key
-from quant.lake.nse.constants import PR_START
+from quant.lake.nse.constants import BENCHMARK_KEY, PR_START
+from quant.lake.nse.index_members import members_state
 from quant.lake.nse.instrument_table import INSTRUMENTS_KEY
 from quant.lake.nse.raw import store_raw
 from quant.lake.nse.urls import bhavcopy_file, pr_file
 from quant.lake.storage import R2Storage
 from quant.logs import get_logger
 
-DATE = "date"  # clean prices: the trading day
+DATE = "date"  # clean prices and the benchmark: the trading day
 LAST_DATE = "last_date"  # instruments table: an instrument's newest trading day
 
 
 class Gate(StrEnum):
     GO = "go"
     NOTHING_NEW = "nothing_new"
+    BENCHMARK_BEHIND = "benchmark_behind"  # everything but the benchmark is current
     NOT_PUBLISHED = "not_published"
 
 
@@ -44,8 +48,15 @@ def check_latest(store: R2Storage, fetch: Fetch, latest: date, *, if_published: 
     if (
         _covers(store, clean_key(latest.year), DATE, latest)
         and _covers(store, INSTRUMENTS_KEY, LAST_DATE, latest)
-        and (latest < PR_START or _stored(store, pr_file(latest).raw_key))
+        and (latest < PR_START or (_actions_current(store, latest) and _members_current(store, latest)))
     ):
+        if not _covers(store, BENCHMARK_KEY, DATE, latest):
+            get_logger().info(
+                LogEvent.NSE_UPDATE_BENCHMARK_BEHIND,
+                msg=f"{latest} is in the clean prices; only the Nifty 50 benchmark is behind",
+                **fields,
+            )
+            return Gate.BENCHMARK_BEHIND
         get_logger().info(
             LogEvent.NSE_UPDATE_NOTHING_NEW, msg=f"{latest} is already in the clean prices: nothing new", **fields
         )
@@ -70,6 +81,17 @@ def _covers(store: R2Storage, key: str, column: str, day: date) -> bool:
         return False
     newest = pc.max(pq.read_table(io.BytesIO(data), columns=[column])[column]).as_py()
     return isinstance(newest, date) and newest >= day
+
+
+def _actions_current(store: R2Storage, latest: date) -> bool:
+    """The latest PR file is in raw/ and its corporate actions are in the clean tables."""
+    through = actions_through(store) if _stored(store, pr_file(latest).raw_key) else None
+    return through is not None and through >= latest
+
+
+def _members_current(store: R2Storage, latest: date) -> bool:
+    state = members_state(store)
+    return state is not None and state.through >= latest
 
 
 def _stored(store: R2Storage, key: str) -> bool:

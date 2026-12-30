@@ -27,7 +27,9 @@ PR_START: Final = date(2010, 1, 4)
 PR_URL_TEMPLATE: Final = ARCHIVE_HOST + "/archives/equities/bhavcopy/pr/{name}"
 PR_NAME_TEMPLATE: Final = "PR{ddmmyy}.zip"
 PR_RAW_KEY_TEMPLATE: Final = Prefix.RAW + "nse/pr/{yyyy}/{mm}/{name}"
-PR_RAW_YEAR_PREFIX: Final = Prefix.RAW + "nse/pr/{yyyy}/"
+PR_RAW_PREFIX: Final = Prefix.RAW + "nse/pr/"
+PR_RAW_YEAR_PREFIX: Final = PR_RAW_PREFIX + "{yyyy}/"
+PR_NAME_DATE_FORMAT: Final = "PR%d%m%y.zip"  # reads the day back from a stored name
 
 # Spelled out, not taken from %b, so the machine's locale can never change a URL.
 MONTH_ABBREVIATIONS: Final = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
@@ -124,3 +126,62 @@ SYMBOL_CHANGES_QUARANTINE_TEMPLATE: Final = Prefix.QUARANTINE + "nse_reference/{
 # Set 2026-12-12 with the instruments table (PR for task 4b); change it here only.
 SYMBOL_CHANGES_MAX_AGE_DAYS: Final = 30
 ISO_DATE_LENGTH: Final = 10
+
+# The Nifty 50 benchmark, from NSE Indices' historical-data service (address checked from the
+# Mac, 2026-12-30). Non-browser agents are left hanging there, so the agent names a browser
+# engine first and then says who we are.
+INDEX_SITE: Final = "https://www.niftyindices.com"
+INDEX_URL_TEMPLATE: Final = INDEX_SITE + "/BackPage/{endpoint}"
+INDEX_NAME: Final = "NIFTY 50"
+INDEX_HEADERS: Final[dict[str, str]] = {
+    "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) oracle-denarius-research/0.1",
+    "accept": "application/json, text/javascript, */*",
+    "referer": INDEX_SITE + "/reports/historical-data",
+    "x-requested-with": "XMLHttpRequest",
+}
+BENCHMARK_START: Final = date(2006, 1, 1)
+BENCHMARK_KEY: Final = Prefix.CLEAN + "benchmarks/nifty50.parquet"
+BENCHMARK_RAW_TEMPLATE: Final = Prefix.RAW + "nse/index/nifty50/{series}/{yyyy}/{first}_{last}_{run_id}.json"
+BENCHMARK_JOB: Final = "nse_benchmark"
+BENCHMARK_DATASET: Final = "nse_benchmark_nifty50"
+BENCHMARK_SOURCE: Final = "nse_indices"
+# Each update asks again for the last two weeks: at least five sessions even around holidays,
+# enough to notice NSE revising a recent value.
+BENCHMARK_OVERLAP_DAYS: Final = 14
+BENCHMARK_VALUE_TOLERANCE: Final = 0.005  # index points; NSE publishes two decimals
+# How far one day's total return may trail or lead the price's. Rounding explains a tiny lag;
+# the lead is the day's dividends. From 2006 to 2026-12-29 no day trails by more than 0.002% or
+# leads by more than 0.21% (checked 2026-12-30), so these limits only catch bad values.
+TOTAL_RETURN_MAX_LAG: Final = 0.0005
+TOTAL_RETURN_MAX_LEAD: Final = 0.01
+# The probe asks the index site for these days, to show a machine can reach it.
+PROBE_INDEX_SPAN: Final = (date(2026, 12, 7), date(2026, 12, 10))
+
+# Corporate actions (milestone 3, task 2a), from the Bc file in each day's PR zip.
+# Shares, and shares on NSE's small-company platform (SM, and ST for trade-for-trade).
+ACTION_SERIES: Final = SHARE_SERIES | {"SM", "ST"}
+ACTIONS_PREFIX: Final = Prefix.CLEAN + "corporate_actions/market=IN/"
+NOTICES_PREFIX: Final = ACTIONS_PREFIX + "notices/"
+NOTICES_KEY_TEMPLATE: Final = NOTICES_PREFIX + "year={year}.parquet"
+ACTIONS_KEY: Final = ACTIONS_PREFIX + "actions.parquet"
+ACTION_REVIEWS_KEY: Final = ACTIONS_PREFIX + "reviews.parquet"
+ACTIONS_JOB: Final = "nse_actions"
+ACTIONS_DATASET: Final = "nse_actions"
+ACTIONS_SOURCE: Final = "nse_pr"
+# A day on which the stock did not trade (an ex-date, an index change) links to the listing around it, if its last
+# trade before or first trade after is at most this many calendar days away.
+ACTION_LINK_MAX_DAYS: Final = 30
+# How far ahead to look for the session after the newest file; no NSE break lasts this long.
+NEXT_SESSION_SEARCH_DAYS: Final = 14
+
+# Nifty 50 members by date (milestone 3, task 4), from nse/index_changes.toml.
+INDEX_LIST_URL: Final = ARCHIVE_HOST + "/content/indices/ind_nifty50list.csv"
+MEMBERS_KEY: Final = Prefix.CLEAN + "index_members/market=IN/nifty50.parquet"
+MEMBERS_JOB: Final = "nse_members"
+MEMBERS_DATASET: Final = "nse_members_nifty50"
+# NSE may post its new list a few days before or after the change counts.
+INDEX_LIST_GRACE_DAYS: Final = 7
+# How long the members may go unchecked while NSE's list cannot be reached.
+INDEX_UNCHECKED_MAX_DAYS: Final = 30
+# How long NSE may list a company we do not: split-offs stay from a few days (TMCV, KWIL) to some weeks.
+INDEX_EXTRA_MAX_DAYS: Final = 60

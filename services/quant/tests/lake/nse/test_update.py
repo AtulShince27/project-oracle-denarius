@@ -9,9 +9,11 @@ from quant.constants.errors import ErrorCode
 from quant.errors import AppError
 from quant.lake.cli import EXIT_FAILED, EXIT_OK, main
 from quant.lake.nse.backfill import rebuild_and_link, rebuild_years
+from quant.lake.nse.index_series import Series
 from quant.lake.nse.update import Gate, check_latest
 from quant.lake.nse.urls import bhavcopy_file
 from quant.lake.storage import R2Storage
+from tests.lake.nse.index_site import IndexSite
 from tests.lake.nse.test_backfill import D2015, NOW, no_owner_overrides, sessions, with_changes, zip_for
 from tests.lake.nse.test_clean import Fetch, Refusing
 
@@ -24,7 +26,7 @@ def seeded(storage: R2Storage, *, instruments: bool = True) -> None:
     """2015 rebuilt to D2015; with `instruments`, the instruments table too, as nse-update leaves it."""
     fetch = with_changes(Fetch({D2015: zip_for(D2015)}))
     if instruments:
-        rebuild_and_link([2015], storage, fetch, now=NOW, sessions_for=sessions, overrides=[])
+        rebuild_and_link([2015], storage, fetch, now=NOW, sessions_for=sessions, overrides=[], index_fetch=IndexSite())
     else:
         rebuild_years([2015], storage, fetch, now=NOW, sessions_for=sessions)
 
@@ -155,3 +157,50 @@ def test_a_lake_refusal_while_looking_for_the_raw_file_stops(storage: R2Storage)
     with pytest.raises(AppError) as info:
         check_latest(NoRawReads(storage), Fetch({}), LATER, if_published=True)
     assert info.value.code is ErrorCode.LAKE_ACCESS_DENIED
+
+
+def without_latest_benchmark(storage: R2Storage) -> None:
+    """Prices, instruments and PR file at D2015, but the index site had not posted that day yet."""
+    fetch = with_changes(Fetch({D2015: zip_for(D2015)}))
+    late = IndexSite(drop={Series.PRICE: {D2015}, Series.TOTAL_RETURN: {D2015}})
+    rebuild_and_link([2015], storage, fetch, now=NOW, sessions_for=sessions, overrides=[], index_fetch=late)
+
+
+@pytest.mark.parametrize("if_published", [True, False])
+def test_a_benchmark_one_session_behind_is_not_nothing_new(storage: R2Storage, if_published: bool) -> None:
+    without_latest_benchmark(storage)
+    assert check_latest(storage, Fetch({}), D2015, if_published=if_published) is Gate.BENCHMARK_BEHIND
+
+
+def test_when_only_the_benchmark_is_behind_the_update_refreshes_only_that(
+    storage: R2Storage, capsys: pytest.CaptureFixture[str]
+) -> None:
+    without_latest_benchmark(storage)
+    capsys.readouterr()
+    fetch = Fetch({})
+    code = main(
+        ["nse-update"],
+        fetch_factory=lambda: nullcontext(fetch),
+        lake_factory=lambda: storage,
+        sessions_for=sessions,
+        latest_session=lambda: D2015,
+    )
+    assert code == EXIT_OK
+    out = capsys.readouterr().out
+    assert "lake.nse.benchmark.succeeded" in out
+    assert "lake.nse.clean.year_finished" not in out  # the prices are not rebuilt
+    assert fetch.asked == []
+    assert check_latest(storage, fetch, D2015, if_published=False) is Gate.NOTHING_NEW
+
+
+def test_a_benchmark_failure_fails_the_run_but_keeps_the_prices(
+    storage: R2Storage, capsys: pytest.CaptureFixture[str]
+) -> None:
+    site = IndexSite(error=AppError(ErrorCode.NSE_BAD_RESPONSE))
+    fetch = with_changes(Fetch({D2015: zip_for(D2015)}))
+    code = rebuild_and_link([2015], storage, fetch, now=NOW, sessions_for=sessions, overrides=[], index_fetch=site)
+    assert code == EXIT_FAILED
+    out = capsys.readouterr().out
+    assert "lake.nse.benchmark.failed" in out
+    assert "NSE_BAD_RESPONSE" in out
+    assert any(key.startswith("clean/prices/") for key, _ in storage.list_objects("clean/"))

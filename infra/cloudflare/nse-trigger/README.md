@@ -22,12 +22,12 @@ At each cron the Worker calls GitHub's [create a workflow dispatch event](https:
    - Repository access: *Only select repositories* → `project-oracle-denarius`.
    - Permissions: *Actions: Read and write* (GitHub adds *Metadata: Read-only* itself). Nothing else.
    - Expiration: 1 year. Use a new token for this repository; don't share one with other projects.
-2. **Sign in to Cloudflare**: from this folder, `pnpm exec wrangler login` (opens the browser).
-3. **Store the token as a secret**: `pnpm exec wrangler secret put GITHUB_DISPATCH_TOKEN`, then paste the token when asked. It goes straight to Cloudflare; it is never written to a file or to git.
-4. **Try it once, then deploy**: `pnpm exec wrangler dev --test-scheduled`, open `http://localhost:8787/__scheduled?cron=30+17+*+*+1-5`, and check that a `late` run appears under Actions on GitHub. Then `pnpm deploy`.
-5. **Check**: Cloudflare dashboard → Workers → `oracle-denarius-nse-trigger` → Settings → Trigger events lists the three crons. Watch a run live with `pnpm tail`.
+2. **Sign in to Cloudflare**: run every command below from this folder (`infra/cloudflare/nse-trigger`), where `wrangler.json` is; `pnpm exec wrangler login` (opens the browser).
+3. **Store the token as a secret**: `pnpm exec wrangler secret put GITHUB_DISPATCH_TOKEN`, then paste the token when asked. The first time, Wrangler offers to create the Worker: answer yes. It goes straight to Cloudflare; it is never written to a file or to git.
+4. **Deploy** from this folder: `pnpm worker:deploy` (not `pnpm deploy`, which is pnpm's own command). The output lists the three schedules.
+5. **Check**: Cloudflare dashboard → Workers → `oracle-denarius-nse-trigger` → Settings → Trigger events lists the three crons. Watch a run live with `pnpm worker:logs` a few minutes before 20:00 or 23:00 IST.
 
-To test by hand without waiting for a cron: `pnpm exec wrangler dev --test-scheduled`, then open `http://localhost:8787/__scheduled?cron=30+17+*+*+1-5` (this really starts a `late` run on GitHub, which is harmless: it exits as "nothing new" if the lake is current).
+The first scheduled run after a deploy is the test: check that it appears under Actions on GitHub within a minute or two of its time. (A local `wrangler dev --test-scheduled` run cannot see the secret stored in Cloudflare, and writing the token into a local file is not allowed, so it is not used.)
 
 ## Noticing a failure
 

@@ -1,12 +1,13 @@
 """The records instrument linking works with: listings, symbol changes, and what comes out."""
 
 import itertools
+from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
 
-from quant.lake.nse.constants import ISIN_ISSUER_AND_TYPE_LENGTH
+from quant.lake.nse.constants import ACTION_LINK_MAX_DAYS, ACTION_SERIES, ISIN_ISSUER_AND_TYPE_LENGTH
 
 
 @dataclass(frozen=True)
@@ -68,6 +69,30 @@ class LinkResult:
     instruments: list[Instrument]
     reviews: list[Review]
     renames_outside: int  # symbol changes dated outside the sessions linked, so not checkable here
+
+
+class Tickers:
+    """Which instrument a share ticker meant on a given day."""
+
+    def __init__(self, history: Sequence[HistoryRow]) -> None:
+        self._rows: dict[str, list[HistoryRow]] = defaultdict(list)
+        for row in history:
+            if row.series is None or row.series in ACTION_SERIES:
+                self._rows[row.symbol].append(row)
+
+    def on(self, symbol: str, day: date) -> str | None:
+        """The one instrument trading as `symbol` on `day`, or just before or after it when it did not trade."""
+        rows = self._rows.get(symbol, [])
+        trading = {row.instrument_id for row in rows if row.valid_from <= day <= row.valid_to}
+        if trading:
+            return trading.pop() if len(trading) == 1 else None
+        near = {
+            row.instrument_id
+            for row in rows
+            if 0 < (day - row.valid_to).days <= ACTION_LINK_MAX_DAYS
+            or 0 < (row.valid_from - day).days <= ACTION_LINK_MAX_DAYS
+        }
+        return near.pop() if len(near) == 1 else None
 
 
 def same_issuer(a: str, b: str) -> bool:
