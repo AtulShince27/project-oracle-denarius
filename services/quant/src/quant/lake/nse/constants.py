@@ -124,3 +124,33 @@ SYMBOL_CHANGES_QUARANTINE_TEMPLATE: Final = Prefix.QUARANTINE + "nse_reference/{
 # Set 2026-12-12 with the instruments table (PR for task 4b); change it here only.
 SYMBOL_CHANGES_MAX_AGE_DAYS: Final = 30
 ISO_DATE_LENGTH: Final = 10
+
+# The Nifty 50 benchmark, from NSE Indices' historical-data service (address checked from the
+# Mac, 2026-12-30). Non-browser agents are left hanging there, so the agent names a browser
+# engine first and then says who we are.
+INDEX_SITE: Final = "https://www.niftyindices.com"
+INDEX_URL_TEMPLATE: Final = INDEX_SITE + "/BackPage/{endpoint}"
+INDEX_NAME: Final = "NIFTY 50"
+INDEX_HEADERS: Final[dict[str, str]] = {
+    "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) oracle-denarius-research/0.1",
+    "accept": "application/json, text/javascript, */*",
+    "referer": INDEX_SITE + "/reports/historical-data",
+    "x-requested-with": "XMLHttpRequest",
+}
+BENCHMARK_START: Final = date(2006, 1, 1)
+BENCHMARK_KEY: Final = Prefix.CLEAN + "benchmarks/nifty50.parquet"
+BENCHMARK_RAW_TEMPLATE: Final = Prefix.RAW + "nse/index/nifty50/{series}/{yyyy}/{first}_{last}_{run_id}.json"
+BENCHMARK_JOB: Final = "nse_benchmark"
+BENCHMARK_DATASET: Final = "nse_benchmark_nifty50"
+BENCHMARK_SOURCE: Final = "nse_indices"
+# Each update asks again for the last two weeks: at least five sessions even around holidays,
+# enough to notice NSE revising a recent value.
+BENCHMARK_OVERLAP_DAYS: Final = 14
+BENCHMARK_VALUE_TOLERANCE: Final = 0.005  # index points; NSE publishes two decimals
+# How far one day's total return may trail or lead the price's. Rounding explains a tiny lag;
+# the lead is the day's dividends. From 2006 to 2026-12-29 no day trails by more than 0.002% or
+# leads by more than 0.21% (checked 2026-12-30), so these limits only catch bad values.
+TOTAL_RETURN_MAX_LAG: Final = 0.0005
+TOTAL_RETURN_MAX_LEAD: Final = 0.01
+# The probe asks the index site for these days, to show a machine can reach it.
+PROBE_INDEX_SPAN: Final = (date(2026, 12, 7), date(2026, 12, 10))

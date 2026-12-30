@@ -43,6 +43,7 @@ class LogEvent(StrEnum):
     NSE_CLEAN_YEAR_FINISHED = "lake.nse.clean.year_finished"
     NSE_CLEAN_STOPPED = "lake.nse.clean.stopped"
     NSE_UPDATE_NOTHING_NEW = "lake.nse.update.nothing_new"
+    NSE_UPDATE_BENCHMARK_BEHIND = "lake.nse.update.benchmark_behind"
     NSE_UPDATE_NOT_PUBLISHED = "lake.nse.update.not_published"
     NSE_CLEAN_NO_SESSIONS = "lake.nse.clean.no_sessions"
     NSE_INSTRUMENTS_SUCCEEDED = "lake.nse.instruments.succeeded"
@@ -50,6 +51,10 @@ class LogEvent(StrEnum):
     NSE_INSTRUMENTS_SKIPPED = "lake.nse.instruments.skipped"
     NSE_INSTRUMENTS_STORED_CHANGES = "lake.nse.instruments.stored_changes_used"
     NSE_INSTRUMENTS_CHANGES_KEPT = "lake.nse.instruments.changes_kept"
+    NSE_BENCHMARK_SUCCEEDED = "lake.nse.benchmark.succeeded"
+    NSE_BENCHMARK_NOT_PUBLISHED = "lake.nse.benchmark.not_published"
+    NSE_BENCHMARK_CORRECTED = "lake.nse.benchmark.corrected"
+    NSE_BENCHMARK_FAILED = "lake.nse.benchmark.failed"
     LAKE_SNAPSHOTS_PRUNED = "lake.snapshots.pruned"
 
 
