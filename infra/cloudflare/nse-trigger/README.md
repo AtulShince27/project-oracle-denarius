@@ -21,7 +21,7 @@ At each cron the Worker calls GitHub's [create a workflow dispatch event](https:
 1. **Create the GitHub token**: GitHub → Settings → Developer settings → Fine-grained personal access tokens → Generate new token.
    - Repository access: *Only select repositories* → `project-oracle-denarius`.
    - Permissions: *Actions: Read and write* (GitHub adds *Metadata: Read-only* itself). Nothing else.
-   - Expiration: 1 year. Use a new token for this repository; don't share one with other projects.
+   - Expiration: the token in use (created 2026-12-30) has none, by the owner's choice; review at the Phase 1 close. Use a new token for this repository; don't share one with other projects.
 2. **Sign in to Cloudflare**: run every command below from this folder (`infra/cloudflare/nse-trigger`), where `wrangler.json` is; `pnpm exec wrangler login` (opens the browser).
 3. **Store the token as a secret**: `pnpm exec wrangler secret put GITHUB_DISPATCH_TOKEN`, then paste the token when asked. The first time, Wrangler offers to create the Worker: answer yes. It goes straight to Cloudflare; it is never written to a file or to git.
 4. **Deploy** from this folder: `pnpm worker:deploy` (not `pnpm deploy`, which is pnpm's own command). The output lists the three schedules.
@@ -34,8 +34,8 @@ The first scheduled run after a deploy is the test: check that it appears under 
 A failed trigger shows in Cloudflare's dashboard and Workers Logs, and nobody is notified, so two things cover it:
 
 - **The backup.** GitHub's own schedule still runs every weekday (00:13 IST, best effort), so a failed trigger delays the update rather than losing it.
-- **The token's expiry**, the most likely cause of a failure a year from now, has a reminder a month ahead. Write the expiry date here when you create the token: *Token expires: (date)*.
+- **The token** has no expiry (owner's decision, 2026-12-30), so it will not lapse. A revoked or changed token shows as `GITHUB_AUTH_FAILED` in the Worker's logs, and the backup keeps the lake updated meanwhile.
 
 ## Rotating the token
 
-The token expires after a year. Create a new one as in step 1, run step 3 again (it replaces the old secret), and delete the old token on GitHub. If the token ever leaks, do the same at once.
+To replace the token (for example at the Phase 1 review, or if it leaks): create a new one as in step 1, run step 3 again (it replaces the old secret), and delete the old token on GitHub. If the token ever leaks, do the same at once.
