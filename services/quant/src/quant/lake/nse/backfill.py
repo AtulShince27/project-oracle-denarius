@@ -129,7 +129,7 @@ def rebuild_and_link(
         return combine_exit(prices.exit_code, table)
     pr = collect_pr(days, store, fetch, run_id=run_id)
     actions = rebuild_actions(years, store, run_id=run_id, now=now) if table == EXIT_OK else EXIT_FAILED
-    members = rebuild_members(max(days), store, fetch, run_id=run_id, now=now) if table == EXIT_OK else EXIT_FAILED
+    members = rebuild_members(store, fetch, run_id=run_id, now=now) if table == EXIT_OK else EXIT_FAILED
     benchmark = refresh_benchmark(max(days), store, index_fetch, run_id=run_id, now=now)
     return combine_exit(prices.exit_code, table, pr, actions, members, benchmark)
 
@@ -173,10 +173,10 @@ def rebuild_actions(years: Sequence[int], store: R2Storage, *, run_id: str, now:
     return EXIT_FAILED if failed else EXIT_OK
 
 
-def rebuild_members(latest: date, store: R2Storage, fetch: Fetch, *, run_id: str, now: datetime) -> int:
+def rebuild_members(store: R2Storage, fetch: Fetch, *, run_id: str, now: datetime) -> int:
     """Rebuild the Nifty 50 members by date and check today's against NSE's list."""
     failed = _attempt(
-        lambda: update_members(store, fetch, latest, run_id=run_id, now=now),
+        lambda: update_members(store, fetch, run_id=run_id, now=now),
         LogEvent.NSE_MEMBERS_FAILED,
         f"Run {run_id}: index members not rebuilt",
     )

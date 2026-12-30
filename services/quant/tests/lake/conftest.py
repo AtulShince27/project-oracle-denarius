@@ -1,5 +1,7 @@
+import json
 from collections.abc import Iterator
 from contextlib import nullcontext
+from datetime import date
 
 import boto3
 import pytest
@@ -7,7 +9,11 @@ from moto import mock_aws
 
 from quant.lake import cli
 from quant.lake.nse import backfill
+from quant.lake.nse.constants import MEMBERS_KEY
+from quant.lake.nse.index_members import MEMBER_SCHEMA, STATE
+from quant.lake.nse.instrument_table import HISTORY_KEY
 from quant.lake.storage import R2Storage
+from quant.lake.tables import read_rows, to_parquet
 from tests.lake.nse.index_site import IndexSite
 
 BUCKET = "lake-test"
@@ -32,5 +38,14 @@ def index_site(monkeypatch: pytest.MonkeyPatch) -> IndexSite:
 
 @pytest.fixture(autouse=True)
 def no_index_members(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The shipped member list names real companies these made-up lakes do not have."""
-    monkeypatch.setattr(backfill, "update_members", lambda *args, **kwargs: None)
+    """The shipped member list names real companies these made-up lakes do not have.
+
+    The step then writes an empty table that reaches the newest session, as a good run would.
+    """
+
+    def empty(store: R2Storage, fetch: object, **kwargs: object) -> None:
+        newest = max(row["valid_to"] for row in read_rows(store, HISTORY_KEY))
+        state = json.dumps({"through": newest, "checked": newest, "extra": {}}, default=date.isoformat)
+        store.put_bytes(MEMBERS_KEY, to_parquet([], MEMBER_SCHEMA.with_metadata({STATE: state})))
+
+    monkeypatch.setattr(backfill, "update_members", empty)

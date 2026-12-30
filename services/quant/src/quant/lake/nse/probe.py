@@ -9,7 +9,7 @@ from quant.constants.log_events import LogEvent, LogField
 from quant.errors import AppError
 from quant.lake.constants import EXIT_FAILED, EXIT_OK
 from quant.lake.nse.constants import INDEX_LIST_URL, INDEX_NAME, PROBE_DEFAULT_DAYS, PROBE_INDEX_SPAN
-from quant.lake.nse.index_members import parse_index_list
+from quant.lake.nse.index_list import parse_index_list
 from quant.lake.nse.index_series import IndexFetch, Series, parse_series
 from quant.lake.nse.parse import parse_bhavcopy
 from quant.lake.nse.urls import BhavcopyFile, bhavcopy_file

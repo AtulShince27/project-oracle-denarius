@@ -181,3 +181,7 @@ MEMBERS_JOB: Final = "nse_members"
 MEMBERS_DATASET: Final = "nse_members_nifty50"
 # NSE may post its new list a few days before or after the change counts.
 INDEX_LIST_GRACE_DAYS: Final = 7
+# How long the members may go unchecked while NSE's list cannot be reached.
+INDEX_UNCHECKED_MAX_DAYS: Final = 30
+# How long NSE may list a company we do not: split-offs stay from a few days (TMCV, KWIL) to some weeks.
+INDEX_EXTRA_MAX_DAYS: Final = 60
