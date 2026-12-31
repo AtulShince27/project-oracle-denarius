@@ -1,5 +1,6 @@
 """A made-up lake of a few companies on six days, and the adjusted prices the views make of it."""
 
+import io
 from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
@@ -17,6 +18,13 @@ from quant.lake.nse.parse import PRICE_SCHEMA
 from quant.lake.research import Jump, create_views, unexplained_jumps
 
 D = [date(2015, 3, day) for day in (2, 3, 4, 5, 9, 10)]  # six sessions, a long weekend in the middle
+
+
+def parquet(rows: Sequence[dict[str, Any]], schema: pa.Schema) -> bytes:
+    """`rows` as the bytes of one Parquet file; columns a row leaves out are empty."""
+    buffer = io.BytesIO()
+    pq.write_table(pa.Table.from_pylist(list(rows), schema=schema), buffer)
+    return buffer.getvalue()
 
 
 class Lake:
@@ -71,7 +79,7 @@ class Lake:
     def _write(self, key: str, rows: list[dict[str, Any]], schema: pa.Schema) -> None:
         path = self.root / key
         path.parent.mkdir(parents=True, exist_ok=True)
-        pq.write_table(pa.Table.from_pylist(rows, schema=schema), path)
+        path.write_bytes(parquet(rows, schema))
 
     def rows(self, instrument: str = "IN-A") -> list[dict[str, Any]]:
         self._write("clean/prices/market=IN/year=2015/part.parquet", self.prices, PRICE_SCHEMA)

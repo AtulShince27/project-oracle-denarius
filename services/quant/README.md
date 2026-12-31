@@ -14,7 +14,7 @@ pnpm quant:test     # pytest + coverage (coverage/coverage.xml for SonarQube)
 pnpm quant:lint     # ruff check, ruff format --check, mypy --strict
 ```
 
-Settings come from environment variables or `services/quant/.env`: `ENV`, `PORT` (8001), `LOG_LEVEL` (debug), `LOG_JSON` (false; set true in production).
+Settings come from environment variables or `services/quant/.env`: `ENV`, `PORT` (8001), `LOG_LEVEL` (debug), `LOG_JSON` (false; set true in production), `LAKE_COPY_DIR` (`services/quant/data/lake`). The R2 keys come from the root `.env`.
 
 ## Conventions (same as the API)
 
@@ -33,6 +33,7 @@ Parquet files in Cloudflare R2, read with DuckDB. Layout, lifetimes and limits f
 | `settings.py` | R2 settings from the root `.env` (or CI's "Dev Environment"); read-only and read-write keys never mix |
 | `storage.py` | R2 over the S3 API; every call logged (`lake.r2.*`), errors mapped to `LAKE_*` catalogue codes |
 | `duck.py` | DuckDB session with an R2 secret; `r2://bucket/key` URLs |
+| `local_copy.py`, `copy_folder.py`, `copy_timer.py` | The service's own copy of the clean files it reads, in `services/quant/data/lake/` (git-ignored, about 170 MB; two copies share unchanged files). Refreshed at start-up and every 15 minutes with the read-only key: only files whose R2 version changed are downloaded. A set is used only when the job wrote it in order (prices, instruments, corporate actions) and both tables reach its newest price, so a half-finished run never shows (`lake.copy.waiting`: info while the job runs, a warning once the copy is a session behind). A damaged copy is fetched again. No keys, or R2 down: the service still starts and keeps the last copy |
 | `calendars.py` | NSE (XBOM) and NYSE sessions, with `SESSIONS_ADDED` / `SESSIONS_REMOVED` correcting holidays the exchange moved (Muharram 2013); past the library's Indian holiday data it counts weekdays and logs `calendar.holidays.unconfirmed` |
 | `guards.py` | Freshness (1 missed session warns, 3 block signals) and size (7 GB warns, 9 GB stops) |
 | `runs.py` | One Parquet row per job and dataset under `runs/` |

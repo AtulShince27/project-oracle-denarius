@@ -63,6 +63,11 @@ def actions_through(store: R2Storage) -> date | None:
         if err.code is not ErrorCode.LAKE_NOT_FOUND:
             raise
         return None
+    return through_of(data)
+
+
+def through_of(data: bytes) -> date | None:
+    """The newest session an actions file says it covers."""
     metadata = pq.read_schema(io.BytesIO(data)).metadata or {}
     return date.fromisoformat(metadata[THROUGH].decode()) if THROUGH in metadata else None
 

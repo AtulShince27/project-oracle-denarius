@@ -1,6 +1,6 @@
 """Lake layout, lifetimes, freshness and size limits (engineering standards, rule 9)."""
 
-from datetime import date, time
+from datetime import date, time, timedelta
 from enum import StrEnum
 from typing import Final
 
@@ -34,8 +34,23 @@ FREE_TIER_BYTES: Final = 10 * BYTES_PER_GB
 SIZE_WARN_BYTES: Final = 7 * BYTES_PER_GB
 SIZE_STOP_BYTES: Final = 9 * BYTES_PER_GB
 
+# The quant service's local copy of the clean files (`local_copy.py`), under Settings.lake_copy_dir.
+COPY_PREFIX: Final = "copy-"
+COPY_FOLDER_TEMPLATE: Final = COPY_PREFIX + "{number:06d}"
+COPY_INCOMING: Final = "incoming-"
+COPY_MANIFEST: Final = "copy.json"
+# One look lists 3 prefixes; at this pace that is under 1% of R2's free 1 million listings a month.
+COPY_REFRESH_SECONDS: Final = 15 * 60
+# Short, so that a dead network holds up a refresh (or a shutdown) for seconds; the timer tries again.
+COPY_CONNECT_TIMEOUT_SECONDS: Final = 5
+COPY_READ_TIMEOUT_SECONDS: Final = 15
+COPY_MAX_ATTEMPTS: Final = 2
+
 FRESHNESS_WARN_SESSIONS: Final = 1
 FRESHNESS_BLOCK_SESSIONS: Final = 3
+# A session counts as missed only once the nightly job has had its time: from the 15:30 close to
+# midnight in India, after the 20:00 run and the 23:00 one.
+INDIA_UPDATE_GRACE: Final = timedelta(hours=8, minutes=30)
 
 
 class Market(StrEnum):
