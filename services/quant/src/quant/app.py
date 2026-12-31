@@ -13,7 +13,7 @@ from quant.lake.copy_timer import keep_fresh
 from quant.lake.local_copy import LakeCopy
 from quant.logs import configure_logging, get_logger
 from quant.middleware import request_context
-from quant.routes import health
+from quant.routes import health, prices
 
 
 def create_app(settings: Settings | None = None, copy: LakeCopy | None = None) -> FastAPI:
@@ -41,4 +41,5 @@ def create_app(settings: Settings | None = None, copy: LakeCopy | None = None) -
     app.middleware("http")(request_context)
     install_error_handlers(app)
     app.include_router(health.router)
+    app.include_router(prices.router)
     return app

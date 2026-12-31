@@ -23,6 +23,7 @@ class LogEvent(StrEnum):
     LAKE_COPY_FAILED = "lake.copy.refresh.failed"
     LAKE_COPY_STOPPED = "lake.copy.stopped"
     LAKE_COPY_DISABLED = "lake.copy.disabled"
+    PRICES_READ = "prices.history.succeeded"
     LAKE_RUN_RECORDED = "lake.run.recorded"
     LAKE_ROWS_QUARANTINED = "lake.rows.quarantined"
     LAKE_CHECK_PASSED = "lake.connection.check_passed"
@@ -103,6 +104,7 @@ class LogField(StrEnum):
     SHA256 = "sha256"
     ATTEMPT = "attempt"
     DAY = "day"
+    SYMBOL = "symbol"
 
 
 class Outcome(StrEnum):

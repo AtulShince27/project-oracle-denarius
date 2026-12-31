@@ -81,10 +81,13 @@ class Lake:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(parquet(rows, schema))
 
-    def rows(self, instrument: str = "IN-A") -> list[dict[str, Any]]:
+    def save(self) -> None:
         self._write("clean/prices/market=IN/year=2015/part.parquet", self.prices, PRICE_SCHEMA)
         self._write(ACTIONS_KEY, self.actions, ACTION_SCHEMA)
         self._write(HISTORY_KEY, self.history, HISTORY_SCHEMA)
+
+    def rows(self, instrument: str = "IN-A") -> list[dict[str, Any]]:
+        self.save()
         with duckdb.connect() as con:
             create_views(con, lambda key: str(self.root / key))
             found = con.execute("SELECT * FROM in_prices WHERE instrument_id = ? ORDER BY date", [instrument])

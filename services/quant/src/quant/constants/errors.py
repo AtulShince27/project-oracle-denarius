@@ -20,6 +20,8 @@ class ErrorCode(StrEnum):
     LAKE_STORAGE_FULL = "LAKE_STORAGE_FULL"
     LAKE_NOT_FOUND = "LAKE_NOT_FOUND"
     LAKE_CONFLICT = "LAKE_CONFLICT"
+    LAKE_COPY_NOT_READY = "LAKE_COPY_NOT_READY"
+    SYMBOL_NOT_IN_LAKE = "SYMBOL_NOT_IN_LAKE"
     NSE_FILE_MISSING = "NSE_FILE_MISSING"
     NSE_ACCESS_DENIED = "NSE_ACCESS_DENIED"
     NSE_UNAVAILABLE = "NSE_UNAVAILABLE"
@@ -78,6 +80,16 @@ ERROR_CATALOGUE: dict[ErrorCode, ErrorSpec] = {
         HTTPStatus.CONFLICT,
         "Lake object already exists",
         "This object is write-once and already exists. Use a new key instead of overwriting it.",
+    ),
+    ErrorCode.LAKE_COPY_NOT_READY: ErrorSpec(
+        HTTPStatus.SERVICE_UNAVAILABLE,
+        "Lake copy not ready",
+        "This service has no complete copy of the lake yet. Check the R2 read key, or wait for the first download.",
+    ),
+    ErrorCode.SYMBOL_NOT_IN_LAKE: ErrorSpec(
+        HTTPStatus.NOT_FOUND,
+        "Symbol not in the lake",
+        "The lake has no NSE share prices for this ticker. It holds shares traded on NSE since 2010.",
     ),
     ErrorCode.NSE_FILE_MISSING: ErrorSpec(
         HTTPStatus.NOT_FOUND,

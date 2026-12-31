@@ -2,7 +2,7 @@
 
 Python service for the heavy analytics: backtests (NautilusTrader from Phase 2), factor research and anything that wants pandas/NumPy. The Node API calls it over HTTP on port 8001.
 
-Phase 0 ships the skeleton only: `/health`, logging, errors and tests.
+Endpoints: `/health` and `/prices/{symbol}` (adjusted NSE share prices from the local copy of the lake).
 
 ## Run
 
@@ -34,6 +34,7 @@ Parquet files in Cloudflare R2, read with DuckDB. Layout, lifetimes and limits f
 | `storage.py` | R2 over the S3 API; every call logged (`lake.r2.*`), errors mapped to `LAKE_*` catalogue codes |
 | `duck.py` | DuckDB session with an R2 secret; `r2://bucket/key` URLs |
 | `local_copy.py`, `copy_folder.py`, `copy_timer.py` | The service's own copy of the clean files it reads, in `services/quant/data/lake/` (git-ignored, about 170 MB; two copies share unchanged files). Refreshed at start-up and every 15 minutes with the read-only key: only files whose R2 version changed are downloaded. A set is used only when the job wrote it in order (prices, instruments, corporate actions) and both tables reach its newest price, so a half-finished run never shows (`lake.copy.waiting`: info while the job runs, a warning once the copy is a session behind). A damaged copy is fetched again. No keys, or R2 down: the service still starts and keeps the last copy |
+| `price_history.py` (and `routes/prices.py`) | `GET /prices/{symbol}?from=YYYY-MM-DD`: one NSE share's adjusted open, high, low, close and volume plus `totalReturnClose` (dividends reinvested), from the local copy. An old ticker finds the company under its new name. Bars start after the last long absence or capital reduction. `asOf`, `missedSessions` and `freshness` (`fresh`, `behind`, `stale`) describe the lake; a session counts as missed from midnight in India, once the nightly runs have had their time. `LAKE_COPY_NOT_READY` (503) and `SYMBOL_NOT_IN_LAKE` (404) tell the API to use another source |
 | `calendars.py` | NSE (XBOM) and NYSE sessions, with `SESSIONS_ADDED` / `SESSIONS_REMOVED` correcting holidays the exchange moved (Muharram 2013); past the library's Indian holiday data it counts weekdays and logs `calendar.holidays.unconfirmed` |
 | `guards.py` | Freshness (1 missed session warns, 3 block signals) and size (7 GB warns, 9 GB stops) |
 | `runs.py` | One Parquet row per job and dataset under `runs/` |
