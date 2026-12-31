@@ -1,102 +1,103 @@
 """Turn NSE's notices into one row per instrument, ex-date and kind of action.
 
-All of a ticker's notices for one ex-date are read together. The same notice in two series is
-one action; a final and an interim or special dividend on one day add up; one dividend worded
-twice counts once. Whatever is unclear, contradictory, undated or cannot be linked to one
-instrument becomes a review with its reason. Nothing is guessed.
+All of a company's notices for one ex-date are read together, under whatever ticker NSE listed
+them. The same notice in two series is one action; a final and an interim or special dividend on
+one day add up; one dividend worded twice counts once. When old shares are swapped for fewer new
+ones, NSE gives only a record date: the old shares stop trading then, and the change shows at the
+first trade in the new ones. Whatever is unclear, contradictory, undated or cannot be linked to
+one instrument becomes a review with its reason. Nothing is guessed.
 """
 
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
-from enum import StrEnum
+from typing import Final
 
-from quant.lake.nse.constants import ACTIONS_SOURCE
+from quant.lake.nse.action_types import Action, ActionResult, ActionReview, Reason
 from quant.lake.nse.identity import HistoryRow, Tickers
 from quant.lake.nse.notices import Notice
 from quant.lake.nse.purpose_words import Kind
 from quant.lake.nse.purposes import NO_AMOUNT, Reading, classify
+from quant.lake.nse.repeats import Found, settle_repeats
 
+__all__ = ["Action", "ActionResult", "ActionReview", "Reason", "build_actions"]
 
-class Reason(StrEnum):
-    UNCLEAR = "unclear"  # the purpose could not be read
-    CONFLICT = "conflict"  # two notices for one day disagree
-    NO_EX_DATE = "no_ex_date"
-    LISTED_LATE = "listed_late"  # NSE first listed it after its ex-date
-    NOT_LINKED = "not_linked"  # no single instrument held the ticker that day
-
-
-@dataclass(frozen=True)
-class Action:
-    instrument_id: str
-    symbol: str
-    ex_date: date
-    kind: Kind
-    cash: float | None = None
-    new: int | None = None
-    held: int | None = None
-    face_before: float | None = None
-    face_after: float | None = None
-    premium: float | None = None
-    purpose: str = ""
-    possibly_cut: bool = False
-    source: str = ACTIONS_SOURCE
-
-
-@dataclass(frozen=True)
-class ActionReview:
-    reason: Reason
-    symbol: str
-    instrument_id: str | None
-    ex_date: date | None
-    record_date: date | None
-    purpose: str
-    detail: str
+Read = tuple[str, Reading]
+SWAPPED: Final = frozenset({Kind.CONSOLIDATION, Kind.CAPITAL_REDUCTION})
 
 
 @dataclass
-class ActionResult:
-    actions: list[Action] = field(default_factory=list)
-    reviews: list[ActionReview] = field(default_factory=list)
+class _Day:
+    """What NSE listed about one company for one ex-date."""
 
+    ex_date: date
+    symbol: str
+    instrument: str | None
+    purposes: set[str] = field(default_factory=set)
+    on_the_day: set[str] = field(default_factory=set)  # those still listed on the ex-date itself
+    records: set[date] = field(default_factory=set)
 
-Read = tuple[str, Reading]
+    def add(self, item: Notice) -> None:
+        self.purposes.add(item.purpose)
+        if item.file_day == self.ex_date:
+            self.on_the_day.add(item.purpose)
+            self.symbol = item.symbol  # after a rename that day, the new ticker
+        if item.record_date:
+            self.records.add(item.record_date)
 
 
 def build_actions(notices: Iterable[Notice], history: Sequence[HistoryRow]) -> ActionResult:
     tickers = Tickers(history)
-    dated: dict[tuple[date, str], set[str]] = defaultdict(set)
-    undated: dict[tuple[str, str, date | None], date] = {}
+    days: dict[tuple[date, str], _Day] = {}
+    undated: dict[tuple[str, str, date | None], Notice] = {}
     late: dict[tuple[date, str], set[str]] = defaultdict(set)
+
+    def listed(item: Notice, ex_date: date) -> None:
+        instrument = tickers.on(item.symbol, ex_date)
+        key = (ex_date, instrument or item.symbol)
+        days.setdefault(key, _Day(ex_date, item.symbol, instrument)).add(item)
+
     for item in notices:
-        if item.ex_date is not None and item.file_day > item.ex_date:
+        if item.ex_date is None:
+            same = undated.setdefault((item.symbol, item.purpose, item.record_date), item)
+            first = min(item.file_day, same.file_day)
+            undated[(item.symbol, item.purpose, item.record_date)] = replace(
+                same, file_day=first, stood=item.stood or same.stood
+            )
+        elif item.file_day > item.ex_date:
             late[(item.ex_date, item.symbol)].add(item.purpose)
-        elif item.ex_date is not None:
-            dated[(item.ex_date, item.symbol)].add(item.purpose)
         else:
-            key = (item.symbol, item.purpose, item.record_date)
-            undated[key] = min(item.file_day, undated.get(key, item.file_day))
+            listed(item, item.ex_date)
     result = ActionResult()
-    for (ex_date, symbol), purposes in sorted(dated.items()):
-        _one_day(symbol, ex_date, sorted(purposes), tickers, result)
+    for item in _without_a_later_date(undated.values(), days.values()):
+        kinds = {effect.kind for effect in classify(item.purpose).effects}
+        if kinds & SWAPPED and item.stood and item.record_date and tickers.on(item.symbol, item.record_date):
+            listed(item, item.record_date)
+        else:
+            _undated_review(item, tickers, result)
+    found = [action for _, day in sorted(days.items(), key=lambda entry: entry[0]) for action in _one_day(day, result)]
+    settle_repeats(found, result)
     _late_reviews(late, tickers, result)
-    _undated_reviews(undated, dated, tickers, result)
     return result
 
 
-def _one_day(symbol: str, ex_date: date, purposes: list[str], tickers: Tickers, result: ActionResult) -> None:
-    reads = [(purpose, reading) for purpose in purposes if (reading := classify(purpose)).effects or reading.problem]
+def _one_day(day: _Day, result: ActionResult) -> list[Found]:
+    reads = [
+        (purpose, reading)
+        for purpose in sorted(day.purposes)
+        if (reading := classify(purpose)).effects or reading.problem
+    ]
     if not reads:
-        return  # meetings and other notices with no effect on the price
-    instrument = tickers.on(symbol, ex_date)
+        return []  # meetings and other notices with no effect on the price
 
     def review(reason: Reason, purpose: str, detail: str) -> None:
-        result.reviews.append(ActionReview(reason, symbol, instrument, ex_date, None, purpose, detail))
+        result.reviews.append(ActionReview(reason, day.symbol, day.instrument, day.ex_date, None, purpose, detail))
 
-    if instrument is None:
-        review(Reason.NOT_LINKED, " + ".join(purposes), f"no single instrument traded as {symbol} around {ex_date}")
-        return
+    if day.instrument is None:
+        detail = f"no single instrument traded as {day.symbol} around {day.ex_date}"
+        review(Reason.NOT_LINKED, " + ".join(sorted(day.purposes)), detail)
+        return []
     paid = {
         name
         for _, reading in reads
@@ -107,15 +108,18 @@ def _one_day(symbol: str, ex_date: date, purposes: list[str], tickers: Tickers, 
         # "INTERIM DIVIDEND" beside "INT DIV - RS 5" is the same dividend, and the other notice has its amount.
         if reading.problem and not (reading.problem == NO_AMOUNT and reading.dividends <= paid):
             review(Reason.UNCLEAR, purpose, reading.problem)
+    found = []
     for kind in Kind:
         of_kind = [(p, r) for p, r in reads if any(effect.kind is kind for effect in r.effects)]
         if not of_kind:
             continue
-        action = _merged(kind, of_kind, Action(instrument, symbol, ex_date, kind))
+        action = _merged(kind, of_kind, Action(day.instrument, day.symbol, day.ex_date, kind))
         if action is None:
             review(Reason.CONFLICT, " + ".join(p for p, _ in of_kind), f"different {kind} terms for one day")
         else:
-            result.actions.append(action)
+            to_the_end = any(purpose in day.on_the_day for purpose, _ in of_kind)
+            found.append(Found(action, to_the_end, frozenset(day.records)))
+    return found
 
 
 def _merged(kind: Kind, reads: list[Read], blank: Action) -> Action | None:
@@ -157,21 +161,20 @@ def _late_reviews(late: dict[tuple[date, str], set[str]], tickers: Tickers, resu
                 )
 
 
-def _undated_reviews(
-    undated: dict[tuple[str, str, date | None], date],
-    dated: dict[tuple[date, str], set[str]],
-    tickers: Tickers,
-    result: ActionResult,
-) -> None:
-    """Notices that never got an ex-date; one that did later is already an action."""
-    got_a_date = {(symbol, purpose, ex_date) for (ex_date, symbol), found in dated.items() for purpose in found}
-    for (symbol, purpose, record), seen in sorted(undated.items(), key=lambda item: (item[1], item[0][:2])):
-        reading = classify(purpose)
-        last = record or date.max
-        if not (reading.effects or reading.problem) or any(
-            s == symbol and p == purpose and seen <= ex <= last for s, p, ex in got_a_date
-        ):
-            continue
-        detail = f"NSE gave no ex-date; first listed {seen}, record date {record or 'not given'}"
-        instrument = tickers.on(symbol, record or seen)
-        result.reviews.append(ActionReview(Reason.NO_EX_DATE, symbol, instrument, None, record, purpose, detail))
+def _without_a_later_date(undated: Iterable[Notice], days: Iterable[_Day]) -> list[Notice]:
+    """The undated notices that say something and never got an ex-date in the same words."""
+    dated = {(day.symbol, purpose, day.ex_date) for day in days for purpose in day.purposes}
+    kept = []
+    for item in sorted(undated, key=lambda notice: (notice.file_day, notice.symbol, notice.purpose)):
+        reading, last = classify(item.purpose), item.record_date or date.max
+        got_one = any(s == item.symbol and p == item.purpose and item.file_day <= ex <= last for s, p, ex in dated)
+        if (reading.effects or reading.problem) and not got_one:
+            kept.append(item)
+    return kept
+
+
+def _undated_review(item: Notice, tickers: Tickers, result: ActionResult) -> None:
+    record = item.record_date
+    detail = f"NSE gave no ex-date; first listed {item.file_day}, record date {record or 'not given'}"
+    instrument = tickers.on(item.symbol, record or item.file_day)
+    result.reviews.append(ActionReview(Reason.NO_EX_DATE, item.symbol, instrument, None, record, item.purpose, detail))

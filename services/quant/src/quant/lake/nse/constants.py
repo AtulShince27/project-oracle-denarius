@@ -107,14 +107,15 @@ BIG_MOVE_FRACTION: Final = 0.25
 QUARANTINE_FAIL_FRACTION: Final = 0.005
 
 # Clean prices: one Parquet file per year, rebuilt whole from raw/ (plan: Lake layout).
-CLEAN_PRICES_KEY_TEMPLATE: Final = Prefix.CLEAN + "prices/market=IN/year={year}/part.parquet"
+CLEAN_PRICES_PREFIX: Final = Prefix.CLEAN + "prices/market=IN/"
+CLEAN_PRICES_KEY_TEMPLATE: Final = CLEAN_PRICES_PREFIX + "year={year}/part.parquet"
+CLEAN_PRICES_GLOB: Final = CLEAN_PRICES_KEY_TEMPLATE.replace("{year}", "*")
 CLEAN_QUARANTINE_KEY_TEMPLATE: Final = Prefix.QUARANTINE + "nse_prices/{run_id}/year={year}.parquet"
 CLEAN_JOB: Final = "nse_clean"
 DATASET_TEMPLATE: Final = "nse_prices_{year}"
 INGESTED_AT: Final = "ingested_at"  # every clean row carries source (from the parser) and this
 
 # Instrument tables (task 4b): rebuilt whole from every clean year.
-CLEAN_PRICES_PREFIX: Final = Prefix.CLEAN + "prices/market=IN/"
 INSTRUMENTS_KEY_TEMPLATE: Final = Prefix.CLEAN + "instruments/market=IN/{table}.parquet"
 INSTRUMENTS_JOB: Final = "nse_instruments"
 INSTRUMENTS_DATASET: Final = "nse_instruments"
@@ -165,6 +166,7 @@ NOTICES_PREFIX: Final = ACTIONS_PREFIX + "notices/"
 NOTICES_KEY_TEMPLATE: Final = NOTICES_PREFIX + "year={year}.parquet"
 ACTIONS_KEY: Final = ACTIONS_PREFIX + "actions.parquet"
 ACTION_REVIEWS_KEY: Final = ACTIONS_PREFIX + "reviews.parquet"
+JUMPS_KEY: Final = ACTIONS_PREFIX + "jumps.parquet"  # price jumps no known action explains
 ACTIONS_JOB: Final = "nse_actions"
 ACTIONS_DATASET: Final = "nse_actions"
 ACTIONS_SOURCE: Final = "nse_pr"
@@ -185,3 +187,21 @@ INDEX_LIST_GRACE_DAYS: Final = 7
 INDEX_UNCHECKED_MAX_DAYS: Final = 30
 # How long NSE may list a company we do not: split-offs stay from a few days (TMCV, KWIL) to some weeks.
 INDEX_EXTRA_MAX_DAYS: Final = 60
+
+# Adjusted prices start with NSE's corporate-action files (owner's decision, 2026-12-30).
+ADJUSTED_FROM: Final = PR_START
+
+# Raise it when the rules for reading PR files change: every finished year is then read again.
+NOTICE_RULES_VERSION: Final = 2
+# The same terms again within this many days of a notice NSE dropped early: the action was moved, not repeated.
+ACTION_MOVED_MAX_DAYS: Final = 30
+ACTION_REPEATED_MAX_DAYS: Final = 7  # the same dividend twice this close together is looked at
+
+# Adjusted prices (lake/research.py), checked on every price from 2010 to 2026 (2026-12-30).
+ENTITLEMENT_SYMBOL: Final = r"-RE\d*$"  # ALPHA-RE, ALPHA-RE1: the right to buy new shares, traded for some days
+DAILY_BAND: Final = 0.20  # NSE's widest daily price band
+SPELL_MAX_DAYS_AWAY: Final = 90  # calendar days without a trade; after more, a company starts afresh
+JUMP_DOWN: Final = 0.79  # just beyond the daily band
+JUMP_UP: Final = 1.26
+JUMP_WARN_DAYS: Final = 7  # a jump this close to the newest session is also logged as a warning
+JUMP_MIN_RUPEES: Final = 0.5  # below this, a few ticks of a penny share would count

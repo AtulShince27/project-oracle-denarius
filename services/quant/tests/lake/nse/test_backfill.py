@@ -12,10 +12,12 @@ from tests.lake.nse.test_clean import Fetch, day_zip
 
 @pytest.fixture(autouse=True)
 def no_owner_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The shipped overrides name real NSE listings that these made-up days do not have."""
+    """The shipped overrides and action fixes name real companies that these made-up days do not have."""
     from quant.lake import cli
+    from quant.lake.nse import action_table
 
     monkeypatch.setattr(cli, "load_overrides", list)
+    monkeypatch.setattr(action_table, "load_action_fixes", list)
 
 
 NOW = datetime(2026, 12, 11, 12, 0, tzinfo=UTC)

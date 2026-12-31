@@ -9,14 +9,14 @@ from quant.lake.settings import Access, LakeSettings
 SECRET_NAME = "lake"
 
 
-def _quote(value: str) -> str:
+def quote(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 
 
 def r2_secret_sql(key_id: str, secret: str, account_id: str) -> str:
     return (
-        f"CREATE OR REPLACE SECRET {SECRET_NAME} (TYPE r2, KEY_ID {_quote(key_id)}, "
-        f"SECRET {_quote(secret)}, ACCOUNT_ID {_quote(account_id)})"
+        f"CREATE OR REPLACE SECRET {SECRET_NAME} (TYPE r2, KEY_ID {quote(key_id)}, "
+        f"SECRET {quote(secret)}, ACCOUNT_ID {quote(account_id)})"
     )
 
 
