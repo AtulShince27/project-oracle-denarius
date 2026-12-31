@@ -21,6 +21,7 @@ class LogEvent(StrEnum):
     LAKE_COPY_FETCHED = "lake.copy.fetch.succeeded"
     LAKE_COPY_UPDATED = "lake.copy.updated"
     LAKE_COPY_FAILED = "lake.copy.refresh.failed"
+    LAKE_COPY_STOPPED = "lake.copy.stopped"
     LAKE_COPY_DISABLED = "lake.copy.disabled"
     LAKE_RUN_RECORDED = "lake.run.recorded"
     LAKE_ROWS_QUARANTINED = "lake.rows.quarantined"

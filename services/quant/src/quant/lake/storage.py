@@ -1,9 +1,12 @@
 """R2 over the S3 API. Maps boto errors to the catalogue and logs every call."""
 
 from collections.abc import Iterator
+from dataclasses import dataclass
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 import boto3
+from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
 from quant.constants.errors import ErrorCode
@@ -25,15 +28,27 @@ CONFLICT_CODES = frozenset({"PreconditionFailed", "412", "ConditionalRequestConf
 CREATE_ONLY = "*"  # If-None-Match value: write only if the key does not exist yet
 
 
-def make_client(settings: LakeSettings, access: Access) -> "S3Client":
+@dataclass(frozen=True)
+class LakeFile:
+    key: str
+    version: str  # R2's ETag: it changes when the bytes do
+    size: int
+    written: datetime
+
+
+def make_client(settings: LakeSettings, access: Access, config: Config | None = None) -> "S3Client":
     key_id, secret = settings.credentials(access)
-    return boto3.client(
-        "s3",
-        endpoint_url=settings.endpoint,
-        aws_access_key_id=key_id,
-        aws_secret_access_key=secret,
-        region_name=R2_REGION,
-    )
+    try:
+        return boto3.client(
+            "s3",
+            endpoint_url=settings.endpoint,
+            aws_access_key_id=key_id,
+            aws_secret_access_key=secret,
+            region_name=R2_REGION,
+            config=config,
+        )
+    except ValueError as err:  # boto refuses the address itself: a space or a stray character in the id
+        raise AppError(ErrorCode.LAKE_NOT_CONFIGURED, "R2_ACCOUNT_ID does not make a valid R2 address.") from err
 
 
 def _code_for(r2_code: str) -> ErrorCode:
@@ -76,7 +91,7 @@ class R2Storage:
             raise _to_app_error(err, "put", key) from err
 
     def get_bytes(self, key: str, *, version: str | None = None) -> bytes:
-        """Read `key`. With a `version` from `list_versions`, LAKE_CONFLICT if it was replaced since."""
+        """Read `key`. With a `version` from `list_files`, LAKE_CONFLICT if it was replaced since."""
         request: GetObjectRequestTypeDef = {"Bucket": self._bucket, "Key": key}
         if version:
             request["IfMatch"] = version
@@ -84,7 +99,11 @@ class R2Storage:
             with timed(LogEvent.LAKE_GET_SUCCEEDED, f"Read {key}", **{LogField.KEY: key}):
                 body: bytes = self._client.get_object(**request)["Body"].read()
         except (ClientError, BotoCoreError) as err:
-            raise _to_app_error(err, "get", key) from err
+            failure = _to_app_error(err, "get", key)
+            if version and failure.code is ErrorCode.LAKE_CONFLICT:
+                detail = f"'{key}' was replaced since it was listed; list it again to read the new version."
+                raise AppError(ErrorCode.LAKE_CONFLICT, detail) from err
+            raise failure from err
         return body
 
     def delete(self, key: str) -> None:
@@ -98,9 +117,9 @@ class R2Storage:
         """(key, size) for every object under `prefix`, across all pages."""
         return ((obj["Key"], obj["Size"]) for obj in self._objects(prefix))
 
-    def list_versions(self, prefix: str = "") -> Iterator[tuple[str, str]]:
-        """(key, version) for every object under `prefix`; a version (R2's ETag) changes when the bytes do."""
-        return ((obj["Key"], obj["ETag"]) for obj in self._objects(prefix))
+    def list_files(self, prefix: str = "") -> Iterator[LakeFile]:
+        """Every object under `prefix`, with its version and when it was written."""
+        return (LakeFile(o["Key"], o["ETag"], o["Size"], o["LastModified"]) for o in self._objects(prefix))
 
     def _objects(self, prefix: str) -> Iterator["ObjectTypeDef"]:
         try:

@@ -28,7 +28,8 @@ def create_app(settings: Settings | None = None, copy: LakeCopy | None = None) -
         try:
             yield
         finally:
-            if timer:
+            if copy and timer:
+                copy.stop()  # a thread cannot be cancelled: without this the exit would wait for the whole download
                 timer.cancel()
                 with suppress(asyncio.CancelledError):
                     await timer

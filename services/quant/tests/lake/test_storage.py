@@ -1,9 +1,11 @@
 import pytest
 from botocore.exceptions import ClientError, EndpointConnectionError
+from pydantic import SecretStr
 
 from quant.constants.errors import ErrorCode
 from quant.errors import AppError
-from quant.lake.storage import R2Storage
+from quant.lake.settings import Access, LakeSettings
+from quant.lake.storage import R2Storage, make_client
 
 
 def test_put_get_and_delete_round_trip(storage: R2Storage) -> None:
@@ -86,11 +88,6 @@ def test_every_operation_maps_errors(call: str) -> None:
 
 
 def test_client_points_at_the_account_endpoint() -> None:
-    from pydantic import SecretStr
-
-    from quant.lake.settings import Access, LakeSettings
-    from quant.lake.storage import make_client
-
     settings = LakeSettings(
         r2_account_id="acct",
         r2_bucket="b",
@@ -129,22 +126,39 @@ def test_a_missing_bucket_means_the_lake_is_not_configured_not_that_a_file_is_mi
     assert info.value.code is ErrorCode.LAKE_NOT_CONFIGURED
 
 
-def test_versions_change_when_an_object_is_rewritten(storage: R2Storage) -> None:
+def test_the_version_of_an_object_changes_when_it_is_rewritten(storage: R2Storage) -> None:
     storage.put_bytes("clean/a", b"one")
     storage.put_bytes("clean/b", b"same")
-    before = dict(storage.list_versions("clean/"))
-    storage.put_bytes("clean/a", b"two")
-    after = dict(storage.list_versions("clean/"))
+    before = {file.key: file for file in storage.list_files("clean/")}
+    storage.put_bytes("clean/a", b"longer")
+    after = {file.key: file for file in storage.list_files("clean/")}
     assert before.keys() == after.keys() == {"clean/a", "clean/b"}
-    assert before["clean/a"] != after["clean/a"]
-    assert before["clean/b"] == after["clean/b"]
+    assert before["clean/a"].version != after["clean/a"].version
+    assert before["clean/b"].version == after["clean/b"].version
+    assert (before["clean/a"].size, after["clean/a"].size) == (3, 6)
+    assert after["clean/a"].written >= before["clean/a"].written
 
 
 def test_reading_a_version_that_was_since_replaced_is_a_conflict(storage: R2Storage) -> None:
     storage.put_bytes("clean/a", b"one")
-    version = dict(storage.list_versions("clean/"))["clean/a"]
+    version = next(iter(storage.list_files("clean/"))).version
     assert storage.get_bytes("clean/a", version=version) == b"one"
     storage.put_bytes("clean/a", b"two")
     with pytest.raises(AppError) as info:
         storage.get_bytes("clean/a", version=version)
     assert info.value.code is ErrorCode.LAKE_CONFLICT
+    assert "replaced since it was listed" in info.value.detail
+
+
+def test_an_account_id_that_makes_no_address_is_a_settings_problem() -> None:
+    settings = LakeSettings(
+        _env_file=None,
+        r2_account_id="acc ount",
+        r2_bucket="b",
+        r2_read_access_key_id="id",
+        r2_read_secret_access_key=SecretStr("secret"),
+    )
+    with pytest.raises(AppError) as info:
+        make_client(settings, Access.READ)
+    assert info.value.code is ErrorCode.LAKE_NOT_CONFIGURED
+    assert "R2_ACCOUNT_ID" in info.value.detail
