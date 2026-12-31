@@ -127,3 +127,24 @@ def test_a_missing_bucket_means_the_lake_is_not_configured_not_that_a_file_is_mi
     with pytest.raises(AppError) as info:
         R2Storage(_ClientErrors("NoSuchBucket"), "b").get_bytes("tmp/a")  # type: ignore[arg-type]
     assert info.value.code is ErrorCode.LAKE_NOT_CONFIGURED
+
+
+def test_versions_change_when_an_object_is_rewritten(storage: R2Storage) -> None:
+    storage.put_bytes("clean/a", b"one")
+    storage.put_bytes("clean/b", b"same")
+    before = dict(storage.list_versions("clean/"))
+    storage.put_bytes("clean/a", b"two")
+    after = dict(storage.list_versions("clean/"))
+    assert before.keys() == after.keys() == {"clean/a", "clean/b"}
+    assert before["clean/a"] != after["clean/a"]
+    assert before["clean/b"] == after["clean/b"]
+
+
+def test_reading_a_version_that_was_since_replaced_is_a_conflict(storage: R2Storage) -> None:
+    storage.put_bytes("clean/a", b"one")
+    version = dict(storage.list_versions("clean/"))["clean/a"]
+    assert storage.get_bytes("clean/a", version=version) == b"one"
+    storage.put_bytes("clean/a", b"two")
+    with pytest.raises(AppError) as info:
+        storage.get_bytes("clean/a", version=version)
+    assert info.value.code is ErrorCode.LAKE_CONFLICT

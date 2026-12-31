@@ -15,6 +15,7 @@ from quant.timing import timed
 
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client
+    from mypy_boto3_s3.type_defs import GetObjectRequestTypeDef, ObjectTypeDef
 
 DENIED_CODES = frozenset({"AccessDenied", "403", "Forbidden", "InvalidAccessKeyId", "SignatureDoesNotMatch"})
 NOT_FOUND_CODES = frozenset({"NoSuchKey", "404", "NotFound"})
@@ -74,10 +75,14 @@ class R2Storage:
         except (ClientError, BotoCoreError) as err:
             raise _to_app_error(err, "put", key) from err
 
-    def get_bytes(self, key: str) -> bytes:
+    def get_bytes(self, key: str, *, version: str | None = None) -> bytes:
+        """Read `key`. With a `version` from `list_versions`, LAKE_CONFLICT if it was replaced since."""
+        request: GetObjectRequestTypeDef = {"Bucket": self._bucket, "Key": key}
+        if version:
+            request["IfMatch"] = version
         try:
             with timed(LogEvent.LAKE_GET_SUCCEEDED, f"Read {key}", **{LogField.KEY: key}):
-                body: bytes = self._client.get_object(Bucket=self._bucket, Key=key)["Body"].read()
+                body: bytes = self._client.get_object(**request)["Body"].read()
         except (ClientError, BotoCoreError) as err:
             raise _to_app_error(err, "get", key) from err
         return body
@@ -91,11 +96,17 @@ class R2Storage:
 
     def list_objects(self, prefix: str = "") -> Iterator[tuple[str, int]]:
         """(key, size) for every object under `prefix`, across all pages."""
+        return ((obj["Key"], obj["Size"]) for obj in self._objects(prefix))
+
+    def list_versions(self, prefix: str = "") -> Iterator[tuple[str, str]]:
+        """(key, version) for every object under `prefix`; a version (R2's ETag) changes when the bytes do."""
+        return ((obj["Key"], obj["ETag"]) for obj in self._objects(prefix))
+
+    def _objects(self, prefix: str) -> Iterator["ObjectTypeDef"]:
         try:
             pages = self._client.get_paginator("list_objects_v2").paginate(Bucket=self._bucket, Prefix=prefix)
             for page in pages:
-                for obj in page.get("Contents", []):
-                    yield obj["Key"], obj["Size"]
+                yield from page.get("Contents", [])
         except (ClientError, BotoCoreError) as err:
             raise _to_app_error(err, "list", prefix) from err
 

@@ -34,6 +34,15 @@ FREE_TIER_BYTES: Final = 10 * BYTES_PER_GB
 SIZE_WARN_BYTES: Final = 7 * BYTES_PER_GB
 SIZE_STOP_BYTES: Final = 9 * BYTES_PER_GB
 
+# The quant service's local copy of the clean files (`local_copy.py`), under Settings.lake_copy_dir.
+COPY_PREFIX: Final = "copy-"
+COPY_FOLDER_TEMPLATE: Final = COPY_PREFIX + "{number:06d}"
+COPY_INCOMING: Final = "incoming-"
+COPY_MANIFEST: Final = "copy.json"
+COPIES_KEPT: Final = 2  # the current one, and the one a running query may still be reading
+# One look lists 3 prefixes; at this pace that is under 1% of R2's free 1 million listings a month.
+COPY_REFRESH_SECONDS: Final = 15 * 60
+
 FRESHNESS_WARN_SESSIONS: Final = 1
 FRESHNESS_BLOCK_SESSIONS: Final = 3
 
