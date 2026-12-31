@@ -10,8 +10,8 @@ from pydantic.alias_generators import to_camel
 from quant.constants.errors import ErrorCode
 from quant.constants.http import NSE_TICKER_PATTERN, Routes
 from quant.errors import AppError
+from quant.lake.copy_folder import Copy
 from quant.lake.guards import Freshness
-from quant.lake.local_copy import Copy
 from quant.lake.price_history import read_history
 
 router = APIRouter()

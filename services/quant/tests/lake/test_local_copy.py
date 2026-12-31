@@ -7,7 +7,7 @@ import pytest
 
 from quant.constants.errors import ErrorCode
 from quant.errors import AppError
-from quant.lake import local_copy
+from quant.lake import freshness
 from quant.lake.local_copy import LakeCopy, Refresh, StoppedError
 from quant.lake.nse.action_table import ACTION_SCHEMA
 from quant.lake.nse.constants import ACTIONS_KEY, CLEAN_PRICES_KEY_TEMPLATE
@@ -26,7 +26,7 @@ def lake(storage: R2Storage) -> Lake:
 
 @pytest.fixture(autouse=True)
 def clock(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(local_copy, "now", lambda: THURSDAY_EVENING)
+    monkeypatch.setattr(freshness, "now", lambda: THURSDAY_EVENING)
 
 
 def waiting_line(output: str) -> str:
@@ -131,7 +131,7 @@ def test_waiting_with_a_copy_that_is_a_session_behind_is_a_warning(
     copy = LakeCopy(lake, tmp_path)
     copy.refresh()
     lake.prices(THU)
-    monkeypatch.setattr(local_copy, "now", lambda: datetime(2015, 3, 5, 19, 0, tzinfo=UTC))  # Friday, 00:30 in India
+    monkeypatch.setattr(freshness, "now", lambda: datetime(2015, 3, 5, 19, 0, tzinfo=UTC))  # Friday, 00:30 in India
     assert copy.refresh() is Refresh.WAITING
     assert "warning" in waiting_line(capsys.readouterr().out)
 

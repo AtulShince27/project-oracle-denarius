@@ -9,8 +9,8 @@ from fastapi.testclient import TestClient
 
 from quant.app import create_app
 from quant.config import Settings
-from quant.lake import price_history
-from quant.lake.local_copy import Copy
+from quant.lake import freshness
+from quant.lake.copy_folder import Copy
 from tests.lake.research_lake import D, Lake
 
 NOW = datetime(2015, 3, 10, 19, 0, tzinfo=UTC)  # 00:30 on Wednesday 11 March in India: Tuesday's session is due
@@ -39,7 +39,7 @@ def lake(tmp_path: Path) -> Lake:
 
 @pytest.fixture(autouse=True)
 def clock(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(price_history, "now", lambda: NOW)
+    monkeypatch.setattr(freshness, "now", lambda: NOW)
 
 
 def client_for(lake: Lake, through: date = D[-1]) -> TestClient:
@@ -114,21 +114,21 @@ def test_prices_from_before_a_capital_reduction_are_left_out(tmp_path: Path) -> 
 
 
 @pytest.mark.parametrize(
-    ("through", "missed", "freshness"),
+    ("through", "missed", "verdict"),
     [(D[5], 0, "fresh"), (D[4], 1, "behind"), (D[3], 2, "behind"), (D[2], 3, "stale")],
 )
-def test_it_says_how_fresh_the_lake_is(lake: Lake, through: date, missed: int, freshness: str) -> None:
+def test_it_says_how_fresh_the_lake_is(lake: Lake, through: date, missed: int, verdict: str) -> None:
     body = client_for(lake, through).get("/prices/ABC").json()
     assert body["asOf"] == through.isoformat()
     assert body["missedSessions"] == missed
-    assert body["freshness"] == freshness
+    assert body["freshness"] == verdict
 
 
 def test_todays_session_is_not_missed_until_the_nightly_job_has_had_its_time(
     lake: Lake, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     evening = datetime(2015, 3, 10, 14, 0, tzinfo=UTC)  # 19:30 in India: the market is shut, the job has not run
-    monkeypatch.setattr(price_history, "now", lambda: evening)
+    monkeypatch.setattr(freshness, "now", lambda: evening)
     assert client_for(lake, D[4]).get("/prices/ABC").json()["freshness"] == "fresh"
 
 

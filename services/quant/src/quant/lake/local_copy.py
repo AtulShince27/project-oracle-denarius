@@ -15,7 +15,7 @@ import shutil
 import threading
 import uuid
 from collections.abc import Mapping
-from datetime import UTC, date, datetime
+from datetime import date
 from enum import StrEnum
 from pathlib import Path
 
@@ -23,10 +23,10 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from quant.constants.log_events import LogEvent, LogField
-from quant.lake.calendars import missed_sessions
-from quant.lake.constants import COPY_INCOMING, INDIA_UPDATE_GRACE, Market
+from quant.lake.constants import COPY_INCOMING
 from quant.lake.copy_folder import CopiedFile, Copy, described, open_newest, prune, report_damage, swap_in
-from quant.lake.guards import Freshness, assess_freshness
+from quant.lake.freshness import india_freshness
+from quant.lake.guards import Freshness
 from quant.lake.nse.action_table import through_of
 from quant.lake.nse.constants import ACTIONS_KEY, ADJUSTED_FROM, CLEAN_PRICES_KEY_TEMPLATE, CLEAN_PRICES_PREFIX
 from quant.lake.nse.instrument_table import HISTORY_KEY
@@ -45,10 +45,6 @@ class Refresh(StrEnum):
 
 class StoppedError(Exception):
     """The service is shutting down: the download was given up part-way, and the copy is as it was."""
-
-
-def now() -> datetime:
-    return datetime.now(UTC)
 
 
 class LakeCopy:
@@ -146,10 +142,7 @@ class LakeCopy:
         return Refresh.WAITING
 
     def _is_fresh(self) -> bool:
-        if self._current is None:
-            return False
-        missed = missed_sessions(Market.INDIA, self._current.through, now() - INDIA_UPDATE_GRACE)
-        return assess_freshness(missed) is Freshness.FRESH
+        return self._current is not None and india_freshness(self._current.through)[1] is Freshness.FRESH
 
 
 def _link(source: str, target: Path) -> None:

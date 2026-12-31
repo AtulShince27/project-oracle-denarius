@@ -2,18 +2,17 @@
 
 import time
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import date
 
 import duckdb
 
 from quant.constants.errors import ErrorCode
 from quant.constants.log_events import LogEvent, LogField
 from quant.errors import AppError
-from quant.lake.calendars import missed_sessions
-from quant.lake.constants import INDIA_UPDATE_GRACE, Market
+from quant.lake.copy_folder import Copy
 from quant.lake.duck import quote
-from quant.lake.guards import Freshness, assess_freshness
-from quant.lake.local_copy import Copy
+from quant.lake.freshness import india_freshness
+from quant.lake.guards import Freshness
 from quant.lake.nse.constants import ACTION_SERIES
 from quant.lake.nse.instrument_table import HISTORY_KEY
 from quant.lake.research import create_views
@@ -62,10 +61,6 @@ class PriceHistory:
     bars: list[Bar]
 
 
-def now() -> datetime:
-    return datetime.now(UTC)
-
-
 def read_history(copy: Copy, symbol: str, first: date | None = None) -> PriceHistory:
     """The bars of the company behind `symbol`, from `first`; SYMBOL_NOT_IN_LAKE if it has none."""
     started = time.perf_counter()
@@ -76,13 +71,13 @@ def read_history(copy: Copy, symbol: str, first: date | None = None) -> PriceHis
         bars = [Bar(*row) for row in con.execute(BARS_SQL, [holder[0]]).fetchall()] if holder else []
     if holder is None or not bars:
         raise AppError(ErrorCode.SYMBOL_NOT_IN_LAKE, f"The lake has no NSE share prices for '{symbol}'.")
-    missed = missed_sessions(Market.INDIA, copy.through, now() - INDIA_UPDATE_GRACE)
+    missed, freshness = india_freshness(copy.through)
     found = PriceHistory(
         symbol=bars[-1].symbol,
         instrument_id=holder[0],
         as_of=copy.through,
         missed=missed,
-        freshness=assess_freshness(missed),
+        freshness=freshness,
         bars=[bar for bar in bars if first is None or bar.date >= first],
     )
     get_logger().info(
