@@ -4,8 +4,8 @@ The library records holidays only so far ahead (Indian ones currently to 2026), 
 misses holidays the exchange moved at short notice: SESSIONS_ADDED and SESSIONS_REMOVED
 correct those inside its coverage.
 Within its coverage we use its sessions; past it we count weekdays minus
-EXTRA_HOLIDAYS, judge "today" by the exchange's own close time, and log that the
-holidays are unconfirmed, so a missing NSE circular shows up instead of hiding.
+EXTRA_HOLIDAYS, judge "today" by the exchange's own close time, and warn about any year
+with no holidays recorded there, so a missing NSE circular shows up instead of hiding.
 Naive datetimes are treated as UTC.
 """
 
@@ -62,6 +62,18 @@ def _is_open_day(market: Market, day: date) -> bool:
     return day.weekday() < WEEKEND_START and day not in EXTRA_HOLIDAYS[market]
 
 
+def _warn_if_unrecorded(market: Market, first_year: int, last_year: int) -> None:
+    """Past the library's coverage, warn about any year whose holidays are not in EXTRA_HOLIDAYS either."""
+    recorded = {day.year for day in EXTRA_HOLIDAYS[market]}
+    unrecorded = [str(year) for year in range(first_year, last_year + 1) if year not in recorded]
+    if unrecorded:
+        get_logger().warning(
+            LogEvent.CALENDAR_HOLIDAYS_UNCONFIRMED,
+            msg=f"{market} holidays are not recorded for {', '.join(unrecorded)}; counting weekdays only",
+            **{LogField.SOURCE: CALENDAR_CODE[market], LogField.MARKET: market.value},
+        )
+
+
 def _fallback_last_session(market: Market, now: datetime) -> date:
     local = _local(market, now)
     day = local.date()
@@ -69,11 +81,7 @@ def _fallback_last_session(market: Market, now: datetime) -> date:
         day -= ONE_DAY
     while not _is_open_day(market, day):
         day -= ONE_DAY
-    get_logger().warning(
-        LogEvent.CALENDAR_HOLIDAYS_UNCONFIRMED,
-        msg=f"{market} holidays are not recorded for {local.date()}; counting weekdays only",
-        **{LogField.SOURCE: CALENDAR_CODE[market], LogField.MARKET: market.value},
-    )
+    _warn_if_unrecorded(market, local.year, local.year)
     return day
 
 
@@ -115,11 +123,7 @@ def sessions_between(market: Market, first: date, last: date) -> list[date]:
     beyond_start = max(first, _coverage_end(market) + ONE_DAY)
     beyond = _open_weekdays(market, beyond_start, last) if beyond_start <= last else []
     if beyond:
-        get_logger().warning(
-            LogEvent.CALENDAR_HOLIDAYS_UNCONFIRMED,
-            msg=f"{market} holidays are not recorded from {beyond_start}; counting weekdays only",
-            **{LogField.SOURCE: CALENDAR_CODE[market], LogField.MARKET: market.value},
-        )
+        _warn_if_unrecorded(market, beyond_start.year, last.year)
     return covered + beyond
 
 

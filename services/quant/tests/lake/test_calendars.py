@@ -43,7 +43,9 @@ def test_india_beyond_library_coverage_falls_back_to_weekdays_with_a_warning(
     # The calendar library records Indian holidays only to 2026. 12:00 UTC is 17:30 IST,
     # after the 15:30 close, so Wednesday's session itself is complete.
     assert last_completed_session(Market.INDIA, at("2027-01-06T12:00")) == date(2027, 1, 6)
-    assert "calendar.holidays.unconfirmed" in capsys.readouterr().out
+    assert "calendar.holidays.unconfirmed" not in capsys.readouterr().out  # NSE's 2027 list is recorded
+    assert last_completed_session(Market.INDIA, at("2028-01-05T12:00")) == date(2028, 1, 5)
+    assert "calendar.holidays.unconfirmed" in capsys.readouterr().out  # 2028's is not
 
 
 def test_missed_sessions_beyond_coverage_counts_weekdays() -> None:
@@ -97,8 +99,12 @@ def test_sessions_between_starting_before_the_calendar_starts_from_its_first_ses
 def test_sessions_between_past_library_coverage_warns_holidays_are_unconfirmed(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    sessions_between(Market.INDIA, date(2027, 1, 4), date(2027, 1, 8))
-    assert "calendar.holidays.unconfirmed" in capsys.readouterr().out
+    sessions_between(Market.INDIA, date(2027, 1, 4), date(2027, 12, 31))
+    assert "calendar.holidays.unconfirmed" not in capsys.readouterr().out  # NSE's 2027 list is recorded
+    sessions_between(Market.INDIA, date(2027, 12, 27), date(2028, 1, 7))
+    out = capsys.readouterr().out
+    assert "calendar.holidays.unconfirmed" in out
+    assert "2028" in out
 
 
 def test_india_uses_the_corrected_2013_muharram_holiday() -> None:
