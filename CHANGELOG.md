@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/AtulShince27/project-oracle-denarius/compare/v0.5.0...v0.6.0) (2026-12-31)
+
+
+### Features
+
+* **quant:** adjusted Indian share prices, and the corporate actions NSE's files miss ([#42](https://github.com/AtulShince27/project-oracle-denarius/issues/42)) ([feca9f7](https://github.com/AtulShince27/project-oracle-denarius/commit/feca9f78c2958ada6cba294c818812afa9735ee9))
+
 ## [0.5.0](https://github.com/AtulShince27/project-oracle-denarius/compare/v0.4.0...v0.5.0) (2026-12-30)
 
 
